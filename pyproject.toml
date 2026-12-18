@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jasp-factor"
+version = "0.1.0"
+description = "Number of Factors, PCA, EFA, CFA, and Latent Class Analysis module for NEO JASP (Python SDK + jasp-graphs)."
+requires-python = ">=3.12"
+dependencies = [
+    "altair>=5.4",
+    "jasp-graphs",
+    "jasp-sdk",
+    "numpy>=2.0",
+    "polars>=1.15",
+    "scipy>=1.14",
+]
+
+[project.entry-points."jasp.modules"]
+jasp_factor = "jasp_factor:MODULE"
+
+[project.urls]
+Repository = "https://github.com/RensDofferhoff/jasp-factor"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jasp_factor"]

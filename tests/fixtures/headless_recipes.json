@@ -1,0 +1,34 @@
+{
+  "default_dataset": "mental_ability.csv",
+  "analyses": {
+    "numberOfFactors": {
+      "options": {
+        "variables": ["x1", "x2", "x3", "x4", "x5", "x6"]
+      }
+    },
+    "principalComponentAnalysis": {
+      "options": {
+        "variables": ["x1", "x2", "x3", "x4", "x5", "x6"]
+      }
+    },
+    "exploratoryFactorAnalysis": {
+      "options": {
+        "variables": ["x1", "x2", "x3", "x4", "x5", "x6"]
+      }
+    },
+    "confirmatoryFactorAnalysis": {
+      "options": {
+        "factors": [
+          {"name": "Factor1", "title": "Factor 1", "indicators": {"types": ["scale", "scale", "scale"], "value": ["x1", "x2", "x3"]}},
+          {"name": "Factor2", "title": "Factor 2", "indicators": {"types": ["scale", "scale", "scale"], "value": ["x4", "x5", "x6"]}}
+        ]
+      }
+    },
+    "latentClassAnalysis": {
+      "dataset": "lca_items.csv",
+      "options": {
+        "indicators": ["item1", "item2", "item3", "item4"]
+      }
+    }
+  }
+}

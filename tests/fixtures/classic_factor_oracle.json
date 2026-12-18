@@ -1,0 +1,2282 @@
+{
+  "dataset": "mental_ability.csv",
+  "rowCount": 301,
+  "cases": {
+    "lca_debug": {
+      "analysis": "latentClassAnalysis",
+      "dataset": "debug.csv",
+      "status": "complete",
+      "options": {
+        "indicators": [
+          "facGender",
+          "facExperim",
+          "facFive",
+          "contBinom"
+        ],
+        "itemResponseProbabilities": true,
+        "itemResponseProbabilitiesPlot": false,
+        "maxIterations": 1000,
+        "missingValues": "include",
+        "nrep": 3,
+        "numberOfClasses": 2,
+        "plotHeight": 320,
+        "plotWidth": 480,
+        "rotatePlotLabels": false,
+        "saveClassProbabilities": false,
+        "saveClassProbabilitiesPrefix": "classProb",
+        "saveClassification": false,
+        "saveClassificationColumn": "classAssignment",
+        "saveForClasses": 2,
+        "seed": 1,
+        "setSeed": true,
+        "showLevelsLegend": false
+      },
+      "tables": {
+        "modelContainer/collection/modelContainer_fitTable": {
+          "title": "Model Fit",
+          "columns": [
+            {
+              "name": "classes",
+              "title": "Classes",
+              "type": "integer"
+            },
+            {
+              "name": "aic",
+              "title": "AIC",
+              "type": "number"
+            },
+            {
+              "name": "bic",
+              "title": "BIC",
+              "type": "number"
+            },
+            {
+              "name": "llik",
+              "title": "Log-likelihood",
+              "type": "number"
+            },
+            {
+              "name": "gsq",
+              "title": "G²",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "integer"
+            },
+            {
+              "name": "nobs",
+              "title": "N",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "aic": 749.204854749222,
+              "bic": 767.441046051138,
+              "classes": 1,
+              "df": 32,
+              "gsq": 28.331908583006,
+              "llik": -367.602427374611,
+              "nobs": 100
+            },
+            {
+              "aic": 755.108456626945,
+              "bic": 794.186009416767,
+              "classes": 2,
+              "df": 24,
+              "gsq": 18.235510460727,
+              "llik": -362.554228313473,
+              "nobs": 100
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_1/collection/modelContainer_model_1_prevalencesTable": {
+          "title": "Class Prevalences",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "proportion",
+              "title": "Proportion",
+              "type": "number"
+            },
+            {
+              "name": "se",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "modalProportion",
+              "title": "Modal proportion",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "class": "Class 1",
+              "modalProportion": 1,
+              "proportion": 1,
+              "se": ""
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_1/collection/modelContainer_model_1_probsContainer/collection/modelContainer_model_1_probsContainer_contBinom": {
+          "title": "contBinom",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "0",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "1",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.58,
+              "cat2": 0.42,
+              "class": "Class 1"
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_1/collection/modelContainer_model_1_probsContainer/collection/modelContainer_model_1_probsContainer_facExperim": {
+          "title": "facExperim",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "control",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "experimental",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.5,
+              "cat2": 0.5,
+              "class": "Class 1"
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_1/collection/modelContainer_model_1_probsContainer/collection/modelContainer_model_1_probsContainer_facFive": {
+          "title": "facFive",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "1",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "2",
+              "type": "number"
+            },
+            {
+              "name": "cat3",
+              "title": "3",
+              "type": "number"
+            },
+            {
+              "name": "cat4",
+              "title": "4",
+              "type": "number"
+            },
+            {
+              "name": "cat5",
+              "title": "5",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.2,
+              "cat2": 0.2,
+              "cat3": 0.2,
+              "cat4": 0.2,
+              "cat5": 0.2,
+              "class": "Class 1"
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_1/collection/modelContainer_model_1_probsContainer/collection/modelContainer_model_1_probsContainer_facGender": {
+          "title": "facGender",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "f",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "m",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.5,
+              "cat2": 0.5,
+              "class": "Class 1"
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_2/collection/modelContainer_model_2_prevalencesTable": {
+          "title": "Class Prevalences",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "proportion",
+              "title": "Proportion",
+              "type": "number"
+            },
+            {
+              "name": "se",
+              "title": "SE",
+              "type": "number"
+            },
+            {
+              "name": "modalProportion",
+              "title": "Modal proportion",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "class": "Class 1",
+              "modalProportion": 0.8,
+              "proportion": 0.7822993553245,
+              "se": 0.1009939658931
+            },
+            {
+              "class": "Class 2",
+              "modalProportion": 0.2,
+              "proportion": 0.2177006446755,
+              "se": 0.1009939658931
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_2/collection/modelContainer_model_2_probsContainer/collection/modelContainer_model_2_probsContainer_contBinom": {
+          "title": "contBinom",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "0",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "1",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.4631211221876,
+              "cat2": 0.5368788778124,
+              "class": "Class 1"
+            },
+            {
+              "cat1": 1,
+              "cat2": 2.470246990399e-35,
+              "class": "Class 2"
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_2/collection/modelContainer_model_2_probsContainer/collection/modelContainer_model_2_probsContainer_facExperim": {
+          "title": "facExperim",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "control",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "experimental",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.5478069340016,
+              "cat2": 0.4521930659984,
+              "class": "Class 1"
+            },
+            {
+              "cat1": 0.328207519986,
+              "cat2": 0.671792480014,
+              "class": "Class 2"
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_2/collection/modelContainer_model_2_probsContainer/collection/modelContainer_model_2_probsContainer_facFive": {
+          "title": "facFive",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "1",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "2",
+              "type": "number"
+            },
+            {
+              "name": "cat3",
+              "title": "3",
+              "type": "number"
+            },
+            {
+              "name": "cat4",
+              "title": "4",
+              "type": "number"
+            },
+            {
+              "name": "cat5",
+              "title": "5",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.1862413273362,
+              "cat2": 0.2556566067088,
+              "cat3": 0.208813209788,
+              "cat4": 0.229374508016,
+              "cat5": 0.1199143481511,
+              "class": "Class 1"
+            },
+            {
+              "cat1": 0.2494412902226,
+              "cat2": 6.372396115176e-09,
+              "cat3": 0.168330050902,
+              "cat4": 0.09444377292447,
+              "cat5": 0.4877848795785,
+              "class": "Class 2"
+            }
+          ]
+        },
+        "modelContainer/collection/modelContainer_model_2/collection/modelContainer_model_2_probsContainer/collection/modelContainer_model_2_probsContainer_facGender": {
+          "title": "facGender",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "string"
+            },
+            {
+              "name": "cat1",
+              "title": "f",
+              "type": "number"
+            },
+            {
+              "name": "cat2",
+              "title": "m",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "cat1": 0.5867538307292,
+              "cat2": 0.4132461692708,
+              "class": "Class 1"
+            },
+            {
+              "cat1": 0.1882532619391,
+              "cat2": 0.8117467380609,
+              "class": "Class 2"
+            }
+          ]
+        }
+      }
+    },
+    "nof_pc": {
+      "analysis": "numberOfFactors",
+      "dataset": "mental_ability.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "variables": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5",
+          "x6",
+          "x7",
+          "x8",
+          "x9"
+        ],
+        "dataType": "raw",
+        "sampleSize": 200,
+        "eigenvalueMethod": "principalComponents",
+        "eigenvalueThreshold": 1,
+        "parallelAnalysisThreshold": "percentile95",
+        "parallelAnalysisIterations": 20,
+        "setSeed": true,
+        "seed": 1,
+        "correlationMatrix": "pearson",
+        "naAction": "pairwise",
+        "parallelAnalysisTable": true,
+        "mapTable": true,
+        "screePlot": true,
+        "screePlotParallelAnalysis": true
+      },
+      "tables": {
+        "nofContainer/collection/nofContainer_summaryTable": {
+          "title": "Suggested Number of Factors/Components",
+          "columns": [
+            {
+              "name": "method",
+              "title": "Method",
+              "type": "string"
+            },
+            {
+              "name": "n",
+              "title": "Suggested number",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "method": "Parallel analysis (PC-based)",
+              "n": 3
+            },
+            {
+              "method": "Eigenvalue criterion (above 1)",
+              "n": 3
+            },
+            {
+              "method": "Velicer's MAP",
+              "n": 2
+            }
+          ]
+        },
+        "nofContainer/collection/nofContainer_parallelTable": {
+          "title": "Parallel Analysis",
+          "columns": [
+            {
+              "name": "col",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "val1",
+              "title": "Real data component eigenvalues",
+              "type": "number"
+            },
+            {
+              "name": "val2",
+              "title": "Simulated data 95th percentile eigenvalues",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "col": "Component 1*",
+              "val1": 3.216344181438,
+              "val2": 1.321917310335
+            },
+            {
+              "col": "Component 2*",
+              "val1": 1.638713221526,
+              "val2": 1.233325478035
+            },
+            {
+              "col": "Component 3*",
+              "val1": 1.365159347786,
+              "val2": 1.13599163426
+            },
+            {
+              "col": "Component 4",
+              "val1": 0.6989184518838,
+              "val2": 1.088517872137
+            },
+            {
+              "col": "Component 5",
+              "val1": 0.5843475284285,
+              "val2": 1.015983220337
+            },
+            {
+              "col": "Component 6",
+              "val1": 0.4996871952258,
+              "val2": 0.9706927757033
+            },
+            {
+              "col": "Component 7",
+              "val1": 0.4731020594054,
+              "val2": 0.9258443508071
+            },
+            {
+              "col": "Component 8",
+              "val1": 0.2860023612345,
+              "val2": 0.867342003585
+            },
+            {
+              "col": "Component 9",
+              "val1": 0.237725653072,
+              "val2": 0.812522202962
+            }
+          ]
+        },
+        "nofContainer/collection/nofContainer_mapTable": {
+          "title": "Velicer's Minimum Average Partial (MAP)",
+          "columns": [
+            {
+              "name": "col",
+              "title": "Components partialled out",
+              "type": "string"
+            },
+            {
+              "name": "val",
+              "title": "Average squared partial correlation",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "col": "0",
+              "val": 0.1018844956324
+            },
+            {
+              "col": "1",
+              "val": 0.08022613689687
+            },
+            {
+              "col": "2*",
+              "val": 0.06341522893368
+            },
+            {
+              "col": "3",
+              "val": 0.06822706134075
+            },
+            {
+              "col": "4",
+              "val": 0.1200522967183
+            },
+            {
+              "col": "5",
+              "val": 0.2066524209958
+            },
+            {
+              "col": "6",
+              "val": 0.3425361728059
+            },
+            {
+              "col": "7",
+              "val": 0.4426642623805
+            },
+            {
+              "col": "8",
+              "val": 1.000000000002
+            }
+          ]
+        }
+      }
+    },
+    "nof_fa": {
+      "analysis": "numberOfFactors",
+      "dataset": "mental_ability.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "variables": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5",
+          "x6",
+          "x7",
+          "x8",
+          "x9"
+        ],
+        "dataType": "raw",
+        "sampleSize": 200,
+        "eigenvalueMethod": "factors",
+        "eigenvalueThreshold": 1,
+        "parallelAnalysisThreshold": "percentile95",
+        "parallelAnalysisIterations": 20,
+        "setSeed": true,
+        "seed": 1,
+        "correlationMatrix": "pearson",
+        "naAction": "pairwise",
+        "parallelAnalysisTable": true,
+        "mapTable": true,
+        "screePlot": true,
+        "screePlotParallelAnalysis": true
+      },
+      "tables": {
+        "nofContainer/collection/nofContainer_summaryTable": {
+          "title": "Suggested Number of Factors/Components",
+          "columns": [
+            {
+              "name": "method",
+              "title": "Method",
+              "type": "string"
+            },
+            {
+              "name": "n",
+              "title": "Suggested number",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "method": "Parallel analysis (FA-based)",
+              "n": 3
+            },
+            {
+              "method": "Eigenvalue criterion (above 1)",
+              "n": 1
+            },
+            {
+              "method": "Velicer's MAP",
+              "n": 2
+            }
+          ]
+        },
+        "nofContainer/collection/nofContainer_parallelTable": {
+          "title": "Parallel Analysis",
+          "columns": [
+            {
+              "name": "col",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "val1",
+              "title": "Real data factor eigenvalues",
+              "type": "number"
+            },
+            {
+              "name": "val2",
+              "title": "Simulated data 95th percentile eigenvalues",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "col": "Factor 1*",
+              "val1": 2.632218210985,
+              "val2": 1.031454990263
+            },
+            {
+              "col": "Factor 2*",
+              "val1": 0.9344491264973,
+              "val2": 0.2553565799798
+            },
+            {
+              "col": "Factor 3*",
+              "val1": 0.5042186299584,
+              "val2": 0.1628791892904
+            },
+            {
+              "col": "Factor 4",
+              "val1": -0.09231094566875,
+              "val2": 0.1049921422656
+            },
+            {
+              "col": "Factor 5",
+              "val1": -0.1425735127874,
+              "val2": 0.04652208715504
+            },
+            {
+              "col": "Factor 6",
+              "val1": -0.1688260125475,
+              "val2": 0.007661929669321
+            },
+            {
+              "col": "Factor 7",
+              "val1": -0.2877598159488,
+              "val2": -0.04955387045734
+            },
+            {
+              "col": "Factor 8",
+              "val1": -0.301964449958,
+              "val2": -0.09941279194035
+            },
+            {
+              "col": "Factor 9",
+              "val1": -0.4452351229994,
+              "val2": -0.1448078826129
+            }
+          ]
+        },
+        "nofContainer/collection/nofContainer_mapTable": {
+          "title": "Velicer's Minimum Average Partial (MAP)",
+          "columns": [
+            {
+              "name": "col",
+              "title": "Components partialled out",
+              "type": "string"
+            },
+            {
+              "name": "val",
+              "title": "Average squared partial correlation",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "col": "0",
+              "val": 0.1018844956324
+            },
+            {
+              "col": "1",
+              "val": 0.08022613689687
+            },
+            {
+              "col": "2*",
+              "val": 0.06341522893368
+            },
+            {
+              "col": "3",
+              "val": 0.06822706134075
+            },
+            {
+              "col": "4",
+              "val": 0.1200522967183
+            },
+            {
+              "col": "5",
+              "val": 0.2066524209958
+            },
+            {
+              "col": "6",
+              "val": 0.3425361728059
+            },
+            {
+              "col": "7",
+              "val": 0.4426642623805
+            },
+            {
+              "col": "8",
+              "val": 1.000000000002
+            }
+          ]
+        }
+      }
+    },
+    "pca_promax_parallel": {
+      "analysis": "principalComponentAnalysis",
+      "dataset": "mental_ability.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "variables": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5",
+          "x6",
+          "x7",
+          "x8",
+          "x9"
+        ],
+        "dataType": "raw",
+        "sampleSize": 200,
+        "componentCountMethod": "parallelAnalysis",
+        "manualNumberOfComponents": 3,
+        "rotationMethod": "oblique",
+        "rotationMethodOblique": "promax",
+        "baseDecompositionOn": "correlationMatrix",
+        "naAction": "pairwise",
+        "loadingsDisplayLimit": 0,
+        "componentStructure": true,
+        "componentCorrelations": true,
+        "kaiserMeyerOlkinTest": true,
+        "bartlettTest": true,
+        "setSeed": true,
+        "seed": 1
+      },
+      "tables": {
+        "loadingsTable": {
+          "title": "Component Loadings",
+          "columns": [
+            {
+              "name": "variable",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "RC1",
+              "title": "RC1",
+              "type": "number"
+            },
+            {
+              "name": "RC3",
+              "title": "RC3",
+              "type": "number"
+            },
+            {
+              "name": "RC2",
+              "title": "RC2",
+              "type": "number"
+            },
+            {
+              "name": "uniqueness",
+              "title": "Uniqueness",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "variable": "x1",
+              "RC1": 0.2097901986875,
+              "RC3": 0.6554374767951,
+              "RC2": 0.05080307088931,
+              "uniqueness": 0.4132388687263
+            },
+            {
+              "variable": "x2",
+              "RC1": -0.02164397904318,
+              "RC3": 0.7735444282466,
+              "RC2": -0.2254297584128,
+              "uniqueness": 0.454607286178
+            },
+            {
+              "variable": "x3",
+              "RC1": -0.1239433355525,
+              "RC3": 0.8144815165933,
+              "RC2": 0.03752146623913,
+              "uniqueness": 0.3694433627862
+            },
+            {
+              "variable": "x4",
+              "RC1": 0.9034184781512,
+              "RC3": -0.005851553754402,
+              "RC2": 0.00419817167674,
+              "uniqueness": 0.1855093224373
+            },
+            {
+              "variable": "x5",
+              "RC1": 0.9295520740598,
+              "RC3": -0.0746069447418,
+              "RC2": -0.001329768853589,
+              "uniqueness": 0.1750499846258
+            },
+            {
+              "variable": "x6",
+              "RC1": 0.8750737425188,
+              "RC3": 0.05554456176915,
+              "RC2": -0.0172177145819,
+              "uniqueness": 0.2069921394688
+            },
+            {
+              "variable": "x7",
+              "RC1": 0.04540649995251,
+              "RC3": -0.2557166017627,
+              "RC2": 0.875960788443,
+              "uniqueness": 0.2782314154291
+            },
+            {
+              "variable": "x8",
+              "RC1": -0.0609172627525,
+              "RC3": 0.07188758492169,
+              "RC2": 0.8218220392468,
+              "uniqueness": 0.3079555782045
+            },
+            {
+              "variable": "x9",
+              "RC1": 0.001753345753215,
+              "RC3": 0.3864027658467,
+              "RC2": 0.5811873246981,
+              "uniqueness": 0.3887552913941
+            }
+          ]
+        },
+        "eigenTable": {
+          "title": "Component Characteristics",
+          "columns": [
+            {
+              "name": "component",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "eigenvalue_unrotated",
+              "title": "Eigenvalue",
+              "type": "number"
+            },
+            {
+              "name": "ss_rotated",
+              "title": "SumSq. Loadings",
+              "type": "number"
+            },
+            {
+              "name": "prop_var_rotated",
+              "title": "Proportion var.",
+              "type": "number"
+            },
+            {
+              "name": "cum_var_rotated",
+              "title": "Cumulative",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "component": "RC1",
+              "eigenvalue_unrotated": 3.216344181438,
+              "ss_rotated": 2.502363525087,
+              "prop_var_rotated": 0.2780403916763,
+              "cum_var_rotated": 0.2780403916763
+            },
+            {
+              "component": "RC3",
+              "eigenvalue_unrotated": 1.638713221526,
+              "ss_rotated": 1.898835365287,
+              "prop_var_rotated": 0.2109817072542,
+              "cum_var_rotated": 0.4890220989305
+            },
+            {
+              "component": "RC2",
+              "eigenvalue_unrotated": 1.365159347786,
+              "ss_rotated": 1.819017860375,
+              "prop_var_rotated": 0.2021130955973,
+              "cum_var_rotated": 0.6911351945278
+            }
+          ]
+        },
+        "corTable": {
+          "title": "Component Correlations",
+          "columns": [
+            {
+              "name": "component",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "RC1",
+              "title": "RC1",
+              "type": "number"
+            },
+            {
+              "name": "RC3",
+              "title": "RC3",
+              "type": "number"
+            },
+            {
+              "name": "RC2",
+              "title": "RC2",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "component": "RC1",
+              "RC1": 1,
+              "RC3": 0.3186656033326,
+              "RC2": 0.2183849557938
+            },
+            {
+              "component": "RC3",
+              "RC1": 0.3186656033326,
+              "RC3": 1,
+              "RC2": 0.2744748853562
+            },
+            {
+              "component": "RC2",
+              "RC1": 0.2183849557938,
+              "RC3": 0.2744748853562,
+              "RC2": 1
+            }
+          ]
+        },
+        "kmoTable": {
+          "title": "Kaiser-Meyer-Olkin Test",
+          "columns": [
+            {
+              "name": "variable",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "msa",
+              "title": "MSA",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "variable": "Overall",
+              "msa": 0.752244592603
+            },
+            {
+              "variable": "x1",
+              "msa": 0.8050212266321
+            },
+            {
+              "variable": "x2",
+              "msa": 0.7779382853985
+            },
+            {
+              "variable": "x3",
+              "msa": 0.734302877282
+            },
+            {
+              "variable": "x4",
+              "msa": 0.7632620452806
+            },
+            {
+              "variable": "x5",
+              "msa": 0.7387238565199
+            },
+            {
+              "variable": "x6",
+              "msa": 0.8075590548034
+            },
+            {
+              "variable": "x7",
+              "msa": 0.5930468106326
+            },
+            {
+              "variable": "x8",
+              "msa": 0.6829379392313
+            },
+            {
+              "variable": "x9",
+              "msa": 0.7878648518595
+            }
+          ]
+        },
+        "bartlettTable": {
+          "title": "Bartlett's Test",
+          "columns": [
+            {
+              "name": "chisq",
+              "title": "X2",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "integer"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "chisq": 904.097051036859,
+              "df": 36,
+              "p": 1.912078874061e-166
+            }
+          ]
+        }
+      }
+    },
+    "pca_varimax_manual": {
+      "analysis": "principalComponentAnalysis",
+      "dataset": "mental_ability.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "variables": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5",
+          "x6",
+          "x7",
+          "x8",
+          "x9"
+        ],
+        "dataType": "raw",
+        "sampleSize": 200,
+        "manualNumberOfComponents": 3,
+        "rotationMethod": "orthogonal",
+        "rotationMethodOrthogonal": "varimax",
+        "baseDecompositionOn": "correlationMatrix",
+        "naAction": "pairwise",
+        "loadingsDisplayLimit": 0
+      },
+      "tables": {
+        "loadingsTable": {
+          "title": "Component Loadings",
+          "columns": [
+            {
+              "name": "variable",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "RC1",
+              "title": "RC1",
+              "type": "number"
+            },
+            {
+              "name": "RC3",
+              "title": "RC3",
+              "type": "number"
+            },
+            {
+              "name": "RC2",
+              "title": "RC2",
+              "type": "number"
+            },
+            {
+              "name": "uniqueness",
+              "title": "Uniqueness",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "variable": "x1",
+              "RC1": 0.3212943517196,
+              "RC3": 0.6730669642602,
+              "RC2": 0.1746766511254,
+              "uniqueness": 0.4132388687263
+            },
+            {
+              "variable": "x2",
+              "RC1": 0.08267034071818,
+              "RC3": 0.7267330233773,
+              "RC2": -0.1020658675578,
+              "uniqueness": 0.454607286178
+            },
+            {
+              "variable": "x3",
+              "RC1": 0.01759409941648,
+              "RC3": 0.7786964915187,
+              "RC2": 0.1545278582523,
+              "uniqueness": 0.3694433627862
+            },
+            {
+              "variable": "x4",
+              "RC1": 0.8893106320177,
+              "RC3": 0.124112498644,
+              "RC2": 0.09062761733264,
+              "uniqueness": 0.1855093224373
+            },
+            {
+              "variable": "x5",
+              "RC1": 0.9030011919671,
+              "RC3": 0.0603818080489,
+              "RC2": 0.07676522609176,
+              "uniqueness": 0.1750499846258
+            },
+            {
+              "variable": "x6",
+              "RC1": 0.8692591315903,
+              "RC3": 0.1776211483061,
+              "RC2": 0.07646666170663,
+              "uniqueness": 0.2069921394688
+            },
+            {
+              "variable": "x7",
+              "RC1": 0.09834045039716,
+              "RC3": -0.1531564297762,
+              "RC2": 0.8298438698965,
+              "uniqueness": 0.2782314154291
+            },
+            {
+              "variable": "x8",
+              "RC1": 0.04219509983152,
+              "RC3": 0.1449174182844,
+              "RC2": 0.8180849205452,
+              "uniqueness": 0.3079555782045
+            },
+            {
+              "variable": "x9",
+              "RC1": 0.1298464301737,
+              "RC3": 0.4354652130126,
+              "RC2": 0.6362033176847,
+              "uniqueness": 0.3887552913941
+            }
+          ]
+        },
+        "eigenTable": {
+          "title": "Component Characteristics",
+          "columns": [
+            {
+              "name": "component",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "ss_rotated",
+              "title": "SumSq. Loadings",
+              "type": "number"
+            },
+            {
+              "name": "prop_var_rotated",
+              "title": "Proportion var.",
+              "type": "number"
+            },
+            {
+              "name": "cum_var_rotated",
+              "title": "Cumulative",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "component": "RC1",
+              "ss_rotated": 2.500581354845,
+              "prop_var_rotated": 0.2778423727606,
+              "cum_var_rotated": 0.2778423727606
+            },
+            {
+              "component": "RC3",
+              "ss_rotated": 1.872215300786,
+              "prop_var_rotated": 0.2080239223095,
+              "cum_var_rotated": 0.4858662950701
+            },
+            {
+              "component": "RC2",
+              "ss_rotated": 1.847420095119,
+              "prop_var_rotated": 0.2052688994577,
+              "cum_var_rotated": 0.6911351945278
+            }
+          ]
+        }
+      }
+    },
+    "efa_minres_promax": {
+      "analysis": "exploratoryFactorAnalysis",
+      "dataset": "mental_ability.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "variables": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5",
+          "x6",
+          "x7",
+          "x8",
+          "x9"
+        ],
+        "dataType": "raw",
+        "sampleSize": 200,
+        "manualNumberOfFactors": 3,
+        "factoringMethod": "minimumResidual",
+        "rotationMethod": "oblique",
+        "rotationMethodOblique": "promax",
+        "baseDecompositionOn": "correlationMatrix",
+        "naAction": "pairwise",
+        "fitIndices": true,
+        "factorCorrelations": true,
+        "loadingsDisplayLimit": 0
+      },
+      "tables": {
+        "loadingsTable": {
+          "title": "Factor Loadings",
+          "columns": [
+            {
+              "name": "variable",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "MR1",
+              "title": "MR1",
+              "type": "number"
+            },
+            {
+              "name": "MR2",
+              "title": "MR2",
+              "type": "number"
+            },
+            {
+              "name": "MR3",
+              "title": "MR3",
+              "type": "number"
+            },
+            {
+              "name": "uniqueness",
+              "title": "Uniqueness",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "variable": "x1",
+              "MR1": 0.1570848217523,
+              "MR2": 0.03881146825994,
+              "MR3": 0.5980355980094,
+              "uniqueness": 0.5232459922199
+            },
+            {
+              "variable": "x2",
+              "MR1": 0.009972042057026,
+              "MR2": -0.1202556131343,
+              "MR3": 0.5308641809323,
+              "uniqueness": 0.7447728212047
+            },
+            {
+              "variable": "x3",
+              "MR1": -0.1093140508588,
+              "MR2": 0.02793170549491,
+              "MR3": 0.6988841905592,
+              "uniqueness": 0.5465498517387
+            },
+            {
+              "variable": "x4",
+              "MR1": 0.8494897580222,
+              "MR2": 0.007162007149418,
+              "MR3": 0.004624237921155,
+              "uniqueness": 0.2720643482396
+            },
+            {
+              "variable": "x5",
+              "MR1": 0.894607521242,
+              "MR2": 0.005171642223425,
+              "MR3": -0.07831883889577,
+              "uniqueness": 0.2462694237716
+            },
+            {
+              "variable": "x6",
+              "MR1": 0.8043426601912,
+              "MR2": -0.01334728984888,
+              "MR3": 0.0718524781926,
+              "uniqueness": 0.3086447457491
+            },
+            {
+              "variable": "x7",
+              "MR1": 0.04675980552064,
+              "MR2": 0.7587064484188,
+              "MR3": -0.2289425443857,
+              "uniqueness": 0.4814454049255
+            },
+            {
+              "variable": "x8",
+              "MR1": -0.04974488994116,
+              "MR2": 0.7104293640458,
+              "MR3": 0.06014534866506,
+              "uniqueness": 0.4798277483574
+            },
+            {
+              "variable": "x9",
+              "MR1": 0.001395292363017,
+              "MR2": 0.4757828185062,
+              "MR3": 0.3444831782284,
+              "uniqueness": 0.5395386164827
+            }
+          ]
+        },
+        "fitTable": {
+          "title": "Fit Indices",
+          "columns": [
+            {
+              "name": "chisq",
+              "title": "X2",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "integer"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            },
+            {
+              "name": "rmsea",
+              "title": "RMSEA",
+              "type": "number"
+            },
+            {
+              "name": "rmsea_lo",
+              "title": "RMSEA 90% lo",
+              "type": "number"
+            },
+            {
+              "name": "rmsea_hi",
+              "title": "RMSEA 90% hi",
+              "type": "number"
+            },
+            {
+              "name": "tli",
+              "title": "TLI",
+              "type": "number"
+            },
+            {
+              "name": "bic",
+              "title": "BIC",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "chisq": 22.555049173669,
+              "df": 12,
+              "p": 0.03174990593133,
+              "rmsea": 0.05395501072263,
+              "rmsea_lo": 0.01570591857414,
+              "rmsea_hi": 0.08818697237313,
+              "tli": 0.9632651374628,
+              "bic": -45.930274003317
+            }
+          ]
+        },
+        "corTable": {
+          "title": "Factor Correlations",
+          "columns": [
+            {
+              "name": "factor",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "MR1",
+              "title": "MR1",
+              "type": "number"
+            },
+            {
+              "name": "MR2",
+              "title": "MR2",
+              "type": "number"
+            },
+            {
+              "name": "MR3",
+              "title": "MR3",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "factor": "MR1",
+              "MR1": 1,
+              "MR2": 0.2573688584487,
+              "MR3": 0.3914289693431
+            },
+            {
+              "factor": "MR2",
+              "MR1": 0.2573688584487,
+              "MR2": 1,
+              "MR3": 0.3499208837008
+            },
+            {
+              "factor": "MR3",
+              "MR1": 0.3914289693431,
+              "MR2": 0.3499208837008,
+              "MR3": 1
+            }
+          ]
+        }
+      }
+    },
+    "efa_ml_oblimin": {
+      "analysis": "exploratoryFactorAnalysis",
+      "dataset": "mental_ability.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "variables": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5",
+          "x6",
+          "x7",
+          "x8",
+          "x9"
+        ],
+        "dataType": "raw",
+        "sampleSize": 200,
+        "manualNumberOfFactors": 3,
+        "factoringMethod": "maximumLikelihood",
+        "rotationMethod": "oblique",
+        "rotationMethodOblique": "oblimin",
+        "baseDecompositionOn": "correlationMatrix",
+        "naAction": "pairwise",
+        "fitIndices": true,
+        "loadingsDisplayLimit": 0
+      },
+      "tables": {
+        "loadingsTable": {
+          "title": "Factor Loadings",
+          "columns": [
+            {
+              "name": "variable",
+              "title": "",
+              "type": "string"
+            },
+            {
+              "name": "ML1",
+              "title": "ML1",
+              "type": "number"
+            },
+            {
+              "name": "ML3",
+              "title": "ML3",
+              "type": "number"
+            },
+            {
+              "name": "ML2",
+              "title": "ML2",
+              "type": "number"
+            },
+            {
+              "name": "uniqueness",
+              "title": "Uniqueness",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "variable": "x1",
+              "ML1": 0.1910386088757,
+              "ML3": 0.6020353423421,
+              "ML2": 0.03094378493334,
+              "uniqueness": 0.5125295271734
+            },
+            {
+              "variable": "x2",
+              "ML1": 0.04369191057235,
+              "ML3": 0.5054293501706,
+              "ML2": -0.1166188853732,
+              "uniqueness": 0.7487351603869
+            },
+            {
+              "variable": "x3",
+              "ML1": -0.0694924779273,
+              "ML3": 0.6893210690743,
+              "ML2": 0.02307853909594,
+              "uniqueness": 0.5427732907298
+            },
+            {
+              "variable": "x4",
+              "ML1": 0.8404732446811,
+              "ML3": 0.02176071465449,
+              "ML2": 0.005308355070025,
+              "uniqueness": 0.2791930939202
+            },
+            {
+              "variable": "x5",
+              "ML1": 0.8882074428513,
+              "ML3": -0.06743413448515,
+              "ML2": 0.007556063547746,
+              "uniqueness": 0.242877320676
+            },
+            {
+              "variable": "x6",
+              "ML1": 0.8075621299324,
+              "ML3": 0.07750625514533,
+              "ML2": -0.01093016386981,
+              "uniqueness": 0.3052158555584
+            },
+            {
+              "variable": "x7",
+              "ML1": 0.04358498799828,
+              "ML3": -0.1516000638997,
+              "ML2": 0.7230993354143,
+              "uniqueness": 0.5022072219161
+            },
+            {
+              "variable": "x8",
+              "ML1": -0.03267461579273,
+              "ML3": 0.1042240629191,
+              "ML2": 0.7015051318631,
+              "uniqueness": 0.4685504897946
+            },
+            {
+              "variable": "x9",
+              "ML1": 0.03482551718689,
+              "ML3": 0.3660568481202,
+              "ML2": 0.4631791487139,
+              "uniqueness": 0.5432476864834
+            }
+          ]
+        },
+        "fitTable": {
+          "title": "Fit Indices",
+          "columns": [
+            {
+              "name": "chisq",
+              "title": "X2",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "integer"
+            },
+            {
+              "name": "p",
+              "title": "p",
+              "type": "number"
+            },
+            {
+              "name": "rmsea",
+              "title": "RMSEA",
+              "type": "number"
+            },
+            {
+              "name": "tli",
+              "title": "TLI",
+              "type": "number"
+            },
+            {
+              "name": "bic",
+              "title": "BIC",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "chisq": 22.376930556223,
+              "df": 12,
+              "p": 0.03350615730222,
+              "rmsea": 0.05349607616515,
+              "tli": 0.9638850457948,
+              "bic": -46.108392620763
+            }
+          ]
+        }
+      }
+    },
+    "cfa_holzinger_3factor": {
+      "analysis": "confirmatoryFactorAnalysis",
+      "dataset": "mental_ability.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "factors": [
+          {
+            "name": "Visual",
+            "title": "Visual",
+            "indicators": [
+              "x1",
+              "x2",
+              "x3"
+            ]
+          },
+          {
+            "name": "Textual",
+            "title": "Textual",
+            "indicators": [
+              "x4",
+              "x5",
+              "x6"
+            ]
+          },
+          {
+            "name": "Speed",
+            "title": "Speed",
+            "indicators": [
+              "x7",
+              "x8",
+              "x9"
+            ]
+          }
+        ],
+        "dataType": "raw",
+        "sampleSize": 200,
+        "modelIdentification": "markerVariable",
+        "estimator": "default",
+        "seType": "default",
+        "naAction": "fiml",
+        "standardized": "all",
+        "rSquared": true,
+        "fitMeasures": true
+      },
+      "tables": {
+        "fitTable": {
+          "title": "Model fit",
+          "columns": [
+            {
+              "name": "chisq",
+              "title": "X2",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "number"
+            },
+            {
+              "name": "pvalue",
+              "title": "p",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "chisq": 85.305521769973,
+              "df": 24,
+              "pvalue": 8.502553217049e-09,
+              "cfi": 0.9305596517993,
+              "tli": 0.895839477699,
+              "nnfi": 0.895839477699,
+              "rfi": 0.8607410770726,
+              "nfi": 0.9071607180484,
+              "pnfi": 0.6047738120323,
+              "ifi": 0.9314908499873,
+              "rni": 0.9305596517993,
+              "rmsea": 0.09212148451017,
+              "rmsea.ci.lower": 0.07141849043994,
+              "rmsea.ci.upper": 0.113678016812,
+              "rmsea.pvalue": 0.0006612367780519,
+              "srmr": 0.06520505718439,
+              "aic": 7517.489853252392,
+              "bic": 7595.339168812118,
+              "bic2": 7528.739111730782,
+              "gfi": 0.9433320612585,
+              "agfi": 0.8937476148596,
+              "ecvi": 0.4229419327906,
+              "npar": 21,
+              "ntotal": 301
+            }
+          ]
+        },
+        "loadingsTable": {
+          "title": "Factor loadings",
+          "columns": [
+            {
+              "name": "lhs",
+              "title": "Factor",
+              "type": "string"
+            },
+            {
+              "name": "rhs",
+              "title": "Indicator",
+              "type": "string"
+            },
+            {
+              "name": "est",
+              "title": "Estimate",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "lhs": "Visual",
+              "rhs": "x1",
+              "est": 1,
+              "se": 0,
+              "z": null,
+              "pvalue": null,
+              "ci.lower": 1,
+              "ci.upper": 1,
+              "std.all": 0.7718804203524
+            },
+            {
+              "lhs": "Visual",
+              "rhs": "x2",
+              "est": 0.5535002937637,
+              "se": 0.09966511876831,
+              "z": 5.55360090475,
+              "pvalue": 2.798440013052e-08,
+              "ci.lower": 0.3581602504629,
+              "ci.upper": 0.7488403370645,
+              "std.all": 0.4236009919878
+            },
+            {
+              "lhs": "Visual",
+              "rhs": "x3",
+              "est": 0.729370209767,
+              "se": 0.10910970312,
+              "z": 6.684741951545,
+              "pvalue": 2.31332730749e-11,
+              "ci.lower": 0.515519121288,
+              "ci.upper": 0.9432212982461,
+              "std.all": 0.5811323239281
+            },
+            {
+              "lhs": "Textual",
+              "rhs": "x4",
+              "est": 1,
+              "se": 0,
+              "z": null,
+              "pvalue": null,
+              "ci.lower": 1,
+              "ci.upper": 1,
+              "std.all": 0.8515822223778
+            },
+            {
+              "lhs": "Textual",
+              "rhs": "x5",
+              "est": 1.113076578119,
+              "se": 0.06542010860957,
+              "z": 17.014288141303,
+              "pvalue": 0,
+              "ci.lower": 0.9848555213791,
+              "ci.upper": 1.241297634858,
+              "std.all": 0.8550654463726
+            },
+            {
+              "lhs": "Textual",
+              "rhs": "x6",
+              "est": 0.9261462366323,
+              "se": 0.05544885624199,
+              "z": 16.702711280292,
+              "pvalue": 0,
+              "ci.lower": 0.8174684754141,
+              "ci.upper": 1.034823997851,
+              "std.all": 0.8380100739419
+            },
+            {
+              "lhs": "Speed",
+              "rhs": "x7",
+              "est": 1,
+              "se": 0,
+              "z": null,
+              "pvalue": null,
+              "ci.lower": 1,
+              "ci.upper": 1,
+              "std.all": 0.5695146839895
+            },
+            {
+              "lhs": "Speed",
+              "rhs": "x8",
+              "est": 1.179950839471,
+              "se": 0.164986572021,
+              "z": 7.15179923443,
+              "pvalue": 8.564260411958e-13,
+              "ci.lower": 0.856583100377,
+              "ci.upper": 1.503318578565,
+              "std.all": 0.7230444327699
+            },
+            {
+              "lhs": "Speed",
+              "rhs": "x9",
+              "est": 1.081530156859,
+              "se": 0.1511674380857,
+              "z": 7.154518000403,
+              "pvalue": 8.397726958265e-13,
+              "ci.lower": 0.7852474225759,
+              "ci.upper": 1.377812891142,
+              "std.all": 0.6650092188158
+            }
+          ]
+        },
+        "covariancesTable": {
+          "title": "Factor covariances",
+          "columns": [
+            {
+              "name": "lhs",
+              "title": "Factor 1",
+              "type": "string"
+            },
+            {
+              "name": "rhs",
+              "title": "Factor 2",
+              "type": "string"
+            },
+            {
+              "name": "est",
+              "title": "Estimate",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "lhs": "Visual",
+              "rhs": "Textual",
+              "est": 0.4082324420955,
+              "se": 0.07352388219592,
+              "z": 5.55237876324,
+              "pvalue": 2.818081568101e-08,
+              "ci.lower": 0.264128280988,
+              "ci.upper": 0.5523366032031,
+              "std.all": 0.458509300356
+            },
+            {
+              "lhs": "Visual",
+              "rhs": "Speed",
+              "est": 0.2622246020486,
+              "se": 0.05627639949947,
+              "z": 4.659583846531,
+              "pvalue": 3.168493132755e-06,
+              "ci.lower": 0.1519248858501,
+              "ci.upper": 0.3725243182472,
+              "std.all": 0.4705345444644
+            },
+            {
+              "lhs": "Textual",
+              "rhs": "Speed",
+              "est": 0.1734946845807,
+              "se": 0.04931466044701,
+              "z": 3.518115769389,
+              "pvalue": 0.0004346227091849,
+              "ci.lower": 0.07683972619473,
+              "ci.upper": 0.2701496429666,
+              "std.all": 0.2829847304159
+            }
+          ]
+        },
+        "variancesTable": {
+          "title": "Residual variances",
+          "columns": [
+            {
+              "name": "lhs",
+              "title": "Variable",
+              "type": "string"
+            },
+            {
+              "name": "est",
+              "title": "Estimate",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "lhs": "x1",
+              "est": 0.549053973199,
+              "se": 0.1136009232641,
+              "z": 4.833182314217,
+              "pvalue": 1.343676276466e-06,
+              "ci.lower": 0.3264002549908,
+              "ci.upper": 0.7717076914073,
+              "std.all": 0.4042006166767
+            },
+            {
+              "lhs": "x2",
+              "est": 1.133839016484,
+              "se": 0.101723370956,
+              "z": 11.146298100702,
+              "pvalue": 0,
+              "ci.lower": 0.9344648730241,
+              "ci.upper": 1.333213159944,
+              "std.all": 0.8205621995869
+            },
+            {
+              "lhs": "x3",
+              "est": 0.8443240457085,
+              "se": 0.09062318353681,
+              "z": 9.31686586982,
+              "pvalue": 0,
+              "ci.lower": 0.666705869812,
+              "ci.upper": 1.021942221605,
+              "std.all": 0.6622852220859
+            },
+            {
+              "lhs": "x4",
+              "est": 0.3711729928368,
+              "se": 0.04771779098916,
+              "z": 7.778503261419,
+              "pvalue": 7.327471962526e-15,
+              "ci.lower": 0.2776478410763,
+              "ci.upper": 0.4646981445974,
+              "std.all": 0.27480771853
+            },
+            {
+              "lhs": "x5",
+              "est": 0.4462550702601,
+              "se": 0.05839277547603,
+              "z": 7.642299353338,
+              "pvalue": 2.13162820728e-14,
+              "ci.lower": 0.3318073333697,
+              "ci.upper": 0.5607028071504,
+              "std.all": 0.2688630824197
+            },
+            {
+              "lhs": "x6",
+              "est": 0.3562026642789,
+              "se": 0.04303496786635,
+              "z": 8.2770519403,
+              "pvalue": 2.22044604925e-16,
+              "ci.lower": 0.2718556771851,
+              "ci.upper": 0.4405496513728,
+              "std.all": 0.2977391159718
+            },
+            {
+              "lhs": "x7",
+              "est": 0.7993916383251,
+              "se": 0.08138155905557,
+              "z": 9.822761416739,
+              "pvalue": 0,
+              "ci.lower": 0.6398867135705,
+              "ci.upper": 0.9588965630797,
+              "std.all": 0.6756530247203
+            },
+            {
+              "lhs": "x8",
+              "est": 0.4876970837692,
+              "se": 0.07419409125203,
+              "z": 6.573260424641,
+              "pvalue": 4.922529051044e-11,
+              "ci.lower": 0.3422793370495,
+              "ci.upper": 0.6331148304888,
+              "std.all": 0.4772067482405
+            },
+            {
+              "lhs": "x9",
+              "est": 0.5661312935737,
+              "se": 0.07073693710339,
+              "z": 8.003333431673,
+              "pvalue": 1.110223024625e-15,
+              "ci.lower": 0.4274894444744,
+              "ci.upper": 0.704773142673,
+              "std.all": 0.55776273889
+            },
+            {
+              "lhs": "Visual",
+              "est": 0.8093159810908,
+              "se": 0.1454624074143,
+              "z": 5.563746644078,
+              "pvalue": 2.640432206213e-08,
+              "ci.lower": 0.5242149014543,
+              "ci.upper": 1.094417060727,
+              "std.all": 1
+            },
+            {
+              "lhs": "Textual",
+              "est": 0.9794913728597,
+              "se": 0.1121058493014,
+              "z": 8.737201305408,
+              "pvalue": 0,
+              "ci.lower": 0.7597679457728,
+              "ci.upper": 1.199214799947,
+              "std.all": 1
+            },
+            {
+              "lhs": "Speed",
+              "est": 0.3837476492641,
+              "se": 0.08620919442888,
+              "z": 4.451354078952,
+              "pvalue": 8.533050804171e-06,
+              "ci.lower": 0.2147807330473,
+              "ci.upper": 0.5527145654809,
+              "std.all": 1
+            }
+          ]
+        },
+        "rSquaredTable": {
+          "title": "R-Squared",
+          "columns": [
+            {
+              "name": "variable",
+              "title": "Variable",
+              "type": "string"
+            },
+            {
+              "name": "r2",
+              "title": "R2",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "variable": "x1",
+              "r2": 0.5957993833233
+            },
+            {
+              "variable": "x2",
+              "r2": 0.1794378004131
+            },
+            {
+              "variable": "x3",
+              "r2": 0.3377147779141
+            },
+            {
+              "variable": "x4",
+              "r2": 0.72519228147
+            },
+            {
+              "variable": "x5",
+              "r2": 0.7311369175803
+            },
+            {
+              "variable": "x6",
+              "r2": 0.7022608840282
+            },
+            {
+              "variable": "x7",
+              "r2": 0.3243469752797
+            },
+            {
+              "variable": "x8",
+              "r2": 0.5227932517595
+            },
+            {
+              "variable": "x9",
+              "r2": 0.44223726111
+            }
+          ]
+        }
+      }
+    },
+    "lca_two_class": {
+      "analysis": "latentClassAnalysis",
+      "dataset": "lca_items.csv",
+      "source": "classic_r_math_offline",
+      "status": "complete",
+      "options": {
+        "indicators": [
+          "item1",
+          "item2",
+          "item3",
+          "item4"
+        ],
+        "numberOfClasses": 3,
+        "modelSelection": "bic",
+        "maxIterations": 1000,
+        "nrep": 10,
+        "missingValues": "listwise",
+        "setSeed": true,
+        "seed": 1
+      },
+      "tables": {
+        "fitTable": {
+          "title": "Model Fit",
+          "columns": [
+            {
+              "name": "classes",
+              "title": "Classes",
+              "type": "integer"
+            },
+            {
+              "name": "aic",
+              "title": "AIC",
+              "type": "number"
+            },
+            {
+              "name": "bic",
+              "title": "BIC",
+              "type": "number"
+            },
+            {
+              "name": "llik",
+              "title": "Log-likelihood",
+              "type": "number"
+            },
+            {
+              "name": "gsq",
+              "title": "G2",
+              "type": "number"
+            },
+            {
+              "name": "chisq",
+              "title": "X2",
+              "type": "number"
+            },
+            {
+              "name": "df",
+              "title": "df",
+              "type": "integer"
+            },
+            {
+              "name": "nobs",
+              "title": "N",
+              "type": "integer"
+            }
+          ],
+          "rows": [
+            {
+              "classes": 1,
+              "aic": 671.486199733986,
+              "bic": 682.636166705114,
+              "llik": -331.743099866993,
+              "gsq": 148.337049347637,
+              "chisq": 177.987551462351,
+              "df": 11,
+              "nobs": 120
+            },
+            {
+              "classes": 2,
+              "aic": 547.364893786466,
+              "bic": 572.452319471504,
+              "llik": -264.682446893233,
+              "gsq": 14.215743400118,
+              "chisq": 9.541020745481,
+              "df": 6,
+              "nobs": 120
+            },
+            {
+              "classes": 3,
+              "aic": 551.794683566241,
+              "bic": 590.819567965189,
+              "llik": -261.89734178312,
+              "gsq": 8.645533179888,
+              "chisq": 5.597579426386,
+              "df": 1,
+              "nobs": 120
+            }
+          ]
+        },
+        "prevalencesTable": {
+          "title": "Class Prevalences",
+          "columns": [
+            {
+              "name": "class",
+              "title": "Class",
+              "type": "integer"
+            },
+            {
+              "name": "proportion",
+              "title": "Proportion",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "class": 1,
+              "proportion": 0.4645770561295
+            },
+            {
+              "class": 2,
+              "proportion": 0.5354229438705
+            }
+          ]
+        }
+      }
+    }
+  }
+}

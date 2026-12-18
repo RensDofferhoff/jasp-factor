@@ -1,0 +1,690 @@
+"""Theme-free Vega-Lite v6 / Altair chart builders for `jasp_factor`."""
+
+from __future__ import annotations
+
+import json
+import math
+from typing import Sequence
+
+import altair as alt
+import numpy as np
+import polars as pl
+
+import jasp_graphs as jg
+
+
+def build_scree_plot(
+    real_eigs: Sequence[float] | np.ndarray,
+    *,
+    sim_eigs: Sequence[float] | np.ndarray | None = None,
+    sim_label: str = "Simulated data (95th percentile)",
+    threshold: float | None = 1.0,
+    x_label: str = "Component",
+    width: int = 480,
+    height: int = 320,
+) -> alt.LayerChart | None:
+    """Build a theme-free Scree Plot via `jasp_graphs.scree_plot`."""
+    eig = np.asarray(real_eigs, dtype=np.float64)
+    if len(eig) == 0:
+        return None
+    sim = np.asarray(sim_eigs, dtype=np.float64) if sim_eigs is not None else None
+    if sim is not None and len(sim) != len(eig):
+        sim = None
+    return jg.scree_plot(
+        eig,
+        simulated_eigenvalues=sim,
+        kaiser_threshold=threshold,
+        component_label=x_label,
+        y_label="Eigenvalue",
+        data_label="Data",
+        sim_label=sim_label,
+        width=int(width),
+        height=int(height),
+    )
+
+
+def _trunc_label(s: str, max_ch: int = 16) -> str:
+    txt = jg.decode_label(str(s))
+    return (txt[: max_ch - 1] + "\u2026") if len(txt) > max_ch else txt
+
+
+def build_path_diagram(
+    loadings_mat: np.ndarray,
+    *,
+    factor_labels: Sequence[str],
+    indicator_labels: Sequence[str],
+    factor_cor: np.ndarray | None = None,
+    resid_var: Sequence[float] | np.ndarray | None = None,
+    latent_var: Sequence[float] | np.ndarray | None = None,
+    second_order: dict[str, object] | None = None,
+    intercepts: Sequence[float] | np.ndarray | None = None,
+    latent_means: Sequence[float] | np.ndarray | None = None,
+    cutoff: float = 0.0,
+    show_params: bool = True,
+    show_variances: bool = True,
+    show_means: bool = False,
+    rotated: bool = True,
+    font_size: float = 10.0,
+    reorder_indicators: bool = True,
+    width: int = 560,
+    height: int | None = None,
+) -> alt.LayerChart | None:
+    """Build a theme-free Vega-Lite v6 bipartite / SEM path diagram."""
+    L = np.asarray(loadings_mat, dtype=np.float64)
+    if L.ndim != 2:
+        return None
+    n_ind, n_fac = L.shape
+    if n_ind < 1 or n_fac < 1:
+        return None
+
+    fac_lbls = [jg.decode_label(str(f)) for f in factor_labels]
+    ind_lbls = [jg.decode_label(str(v)) for v in indicator_labels]
+    rvar = np.asarray(resid_var, dtype=np.float64) if resid_var is not None else None
+    lvar = np.asarray(latent_var, dtype=np.float64) if latent_var is not None else None
+    mu_vec = np.asarray(intercepts, dtype=np.float64) if intercepts is not None else None
+    lmu_vec = np.asarray(latent_means, dtype=np.float64) if latent_means is not None else None
+
+    if reorder_indicators and n_fac > 1:
+        strongest = np.argmax(np.abs(L), axis=1)
+        ord_idx = np.argsort(strongest, kind="mergesort")
+        L = L[ord_idx, :]
+        ind_lbls = [ind_lbls[i] for i in ord_idx]
+        if rvar is not None:
+            rvar = rvar[ord_idx]
+        if mu_vec is not None:
+            mu_vec = mu_vec[ord_idx]
+
+    so_indices: list[int] = []
+    so_weights: list[float] = []
+    so_cors: list[tuple[int, float]] = []
+    so_label = "Second-Order"
+    if second_order is not None:
+        so_indices = [int(x) for x in (second_order.get("indices") or [])]  # type: ignore[union-attr]
+        so_weights = [float(x) for x in (second_order.get("weights") or [])]  # type: ignore[union-attr]
+        raw_cors = second_order.get("cors") or []  # type: ignore[union-attr]
+        so_cors = [(int(a), float(c)) for a, c in raw_cors]  # type: ignore[misc]
+        if second_order.get("label"):
+            so_label = jg.decode_label(str(second_order["label"]))
+    has_so = len(so_indices) > 0 and len(so_weights) == len(so_indices)
+
+    if height is None:
+        if rotated:
+            height = max(300, 48 * max(n_ind, n_fac) + 70)
+        else:
+            height = 460 if has_so else 340
+
+    def _spread(k: int, lo: float, hi: float) -> np.ndarray:
+        if k == 1:
+            return np.array([0.5 * (lo + hi)], dtype=np.float64)
+        return np.linspace(hi, lo, k)
+
+    if rotated:
+        x_so = 1.0
+        x_fac = 3.8 if has_so else 2.4
+        x_ind = 8.2 if has_so else 7.8
+        fac_x = np.full(n_fac, x_fac, dtype=np.float64)
+        fac_y = _spread(n_fac, 1.5, 8.5)
+        ind_x = np.full(n_ind, x_ind, dtype=np.float64)
+        ind_y = _spread(n_ind, 0.8, 9.2)
+        so_x = [x_so] if has_so else []
+        so_y = [5.0] if has_so else []
+    else:
+        y_so = 8.8
+        y_fac = 5.8 if has_so else 7.6
+        y_ind = 2.2
+        fac_x = _spread(n_fac, 8.2, 1.8)
+        fac_y = np.full(n_fac, y_fac, dtype=np.float64)
+        ind_x = _spread(n_ind, 9.1, 0.9)
+        ind_y = np.full(n_ind, y_ind, dtype=np.float64)
+        so_x = [5.0] if has_so else []
+        so_y = [y_so] if has_so else []
+
+    edge_rows: list[dict[str, object]] = []
+    for j in range(n_fac):
+        for i in range(n_ind):
+            w = float(L[i, j])
+            if not math.isfinite(w) or abs(w) < cutoff:
+                continue
+            x0, y0 = float(fac_x[j]), float(fac_y[j])
+            x1, y1 = float(ind_x[i]), float(ind_y[i])
+            dx, dy = x1 - x0, y1 - y0
+            dist = math.hypot(dx, dy)
+            if dist > 1e-6:
+                ux, uy = dx / dist, dy / dist
+                xs, ys = x0 + ux * 0.55, y0 + uy * 0.55
+                xe, ye = x1 - ux * 0.55, y1 - uy * 0.55
+            else:
+                xs, ys, xe, ye = x0, y0, x1, y1
+            edge_rows.append(
+                {
+                    "from": fac_lbls[j],
+                    "to": ind_lbls[i],
+                    "x": xs,
+                    "y": ys,
+                    "x2": xe,
+                    "y2": ye,
+                    "xm": xs + 0.58 * (xe - xs),
+                    "ym": ys + 0.58 * (ye - ys),
+                    "weight": w,
+                    "abs_w": min(1.5, abs(w)),
+                    "edge_alpha": max(0.18, min(0.92, 0.18 + 0.74 * min(1.0, abs(w)))),
+                    "sign": "Positive" if w >= 0 else "Negative",
+                    "lbl": f"{w:.2f}",
+                }
+            )
+
+    if has_so:
+        for fi, w in zip(so_indices, so_weights):
+            if not math.isfinite(w) or not (0 <= fi < n_fac):
+                continue
+            x0, y0 = so_x[0], so_y[0]
+            x1, y1 = float(fac_x[fi]), float(fac_y[fi])
+            dx, dy = x1 - x0, y1 - y0
+            dist = math.hypot(dx, dy)
+            ux, uy = (dx / dist, dy / dist) if dist > 1e-6 else (0.0, 0.0)
+            xs, ys = x0 + ux * 0.55, y0 + uy * 0.55
+            xe, ye = x1 - ux * 0.55, y1 - uy * 0.55
+            edge_rows.append(
+                {
+                    "from": so_label,
+                    "to": fac_lbls[fi],
+                    "x": xs,
+                    "y": ys,
+                    "x2": xe,
+                    "y2": ye,
+                    "xm": xs + 0.5 * (xe - xs),
+                    "ym": ys + 0.5 * (ye - ys),
+                    "weight": w,
+                    "abs_w": min(1.5, abs(w)),
+                    "edge_alpha": max(0.18, min(0.92, 0.18 + 0.74 * min(1.0, abs(w)))),
+                    "sign": "Positive" if w >= 0 else "Negative",
+                    "lbl": f"{w:.2f}",
+                }
+            )
+
+    sc_x = alt.Scale(domain=[-0.4, 10.6], nice=False, zero=False)
+    sc_y = alt.Scale(domain=[-0.4, 10.4], nice=False, zero=False)
+
+    def _x(f: str) -> alt.X:
+        return alt.X(f"{f}:Q", title=None, axis=None, scale=sc_x)
+
+    def _y(f: str) -> alt.Y:
+        return alt.Y(f"{f}:Q", title=None, axis=None, scale=sc_y)
+
+    layers: list[alt.Chart] = []
+
+    if edge_rows:
+        edge_df = pl.DataFrame(edge_rows)
+        sign_enc = alt.Color(
+            "sign:N",
+            title="Path Sign",
+            sort=["Positive", "Negative"],
+            legend=alt.Legend(title="Path Sign"),
+        )
+        layers.append(
+            alt.Chart(edge_df)
+            .mark_rule()
+            .encode(
+                x=_x("x"),
+                y=_y("y"),
+                x2="x2:Q",
+                y2="y2:Q",
+                strokeWidth=alt.StrokeWidth(
+                    "abs_w:Q",
+                    scale=alt.Scale(domain=[0.0, 1.5], range=[0.8, 3.0]),
+                    legend=None,
+                ),
+                opacity=alt.Opacity("edge_alpha:Q", scale=None, legend=None),
+                color=sign_enc,
+                tooltip=[
+                    alt.Tooltip("from:N", title="From"),
+                    alt.Tooltip("to:N", title="To"),
+                    alt.Tooltip("weight:Q", format=".3f", title="Loading"),
+                ],
+            )
+        )
+        layers.append(
+            alt.Chart(edge_df)
+            .mark_point(filled=True, size=34)
+            .encode(
+                x=_x("x2"),
+                y=_y("y2"),
+                color=sign_enc,
+                opacity=alt.Opacity("edge_alpha:Q", scale=None, legend=None),
+            )
+        )
+        if show_params:
+            layers.append(
+                alt.Chart(edge_df)
+                .mark_text(fontSize=max(8.0, float(font_size) - 1.0), fontWeight="bold")
+                .encode(x=_x("xm"), y=_y("ym"), text="lbl:N")
+            )
+
+    # Factor correlation Bezier arcs (including partial Second-Order exogenous covariances)
+    if (factor_cor is not None and n_fac >= 2) or (has_so and so_cors):
+        arc_rows: list[dict[str, object]] = []
+        arc_lbl_rows: list[dict[str, object]] = []
+        t_seq = np.linspace(0.0, 1.0, 17)
+        if factor_cor is not None and n_fac >= 2:
+            fcor = np.asarray(factor_cor, dtype=np.float64)
+            for a in range(n_fac - 1):
+                for b in range(a + 1, n_fac):
+                    cv = float(fcor[a, b])
+                    if not math.isfinite(cv) or abs(cv) < 1e-6:
+                        continue
+                    span = b - a
+                    bulge = 0.65 + 0.45 * span
+                    if rotated:
+                        p0x, p0y = float(fac_x[a]) - 0.55, float(fac_y[a])
+                        p2x, p2y = float(fac_x[b]) - 0.55, float(fac_y[b])
+                        cx, cy = min(p0x, p2x) - bulge, 0.5 * (p0y + p2y)
+                    else:
+                        p0x, p0y = float(fac_x[a]), float(fac_y[a]) + 0.55
+                        p2x, p2y = float(fac_x[b]), float(fac_y[b]) + 0.55
+                        cx, cy = 0.5 * (p0x + p2x), max(p0y, p2y) + bulge
+                    bx = (1.0 - t_seq) ** 2 * p0x + 2.0 * (1.0 - t_seq) * t_seq * cx + t_seq**2 * p2x
+                    by = (1.0 - t_seq) ** 2 * p0y + 2.0 * (1.0 - t_seq) * t_seq * cy + t_seq**2 * p2y
+                    aid = f"cor_{a}_{b}"
+                    pair_lbl = f"{fac_lbls[a]} \u2194 {fac_lbls[b]}"
+                    for step_i, (px, py) in enumerate(zip(bx.tolist(), by.tolist()), start=1):
+                        arc_rows.append(
+                            {
+                                "arc_id": aid,
+                                "step": step_i,
+                                "x": px,
+                                "y": py,
+                                "cor": cv,
+                                "pair": pair_lbl,
+                            }
+                        )
+                    arc_lbl_rows.append({"x": float(bx[8]), "y": float(by[8]), "lbl": f"{cv:.2f}"})
+
+        if has_so and so_cors:
+            for other_idx, cv in so_cors:
+                if not math.isfinite(cv) or abs(cv) < 1e-6 or not (0 <= other_idx < n_fac):
+                    continue
+                if rotated:
+                    p0x, p0y = float(so_x[0]), float(so_y[0]) - 0.55
+                    p2x, p2y = float(fac_x[other_idx]) - 0.45, float(fac_y[other_idx])
+                    cx, cy = min(p0x, p2x) - 0.65, 0.5 * (p0y + p2y) - 0.4
+                else:
+                    p0x, p0y = float(so_x[0]) - 0.5, float(so_y[0])
+                    p2x, p2y = float(fac_x[other_idx]), float(fac_y[other_idx]) + 0.55
+                    cx, cy = 0.5 * (p0x + p2x) - 0.5, max(p0y, p2y) + 0.65
+                bx = (1.0 - t_seq) ** 2 * p0x + 2.0 * (1.0 - t_seq) * t_seq * cx + t_seq**2 * p2x
+                by = (1.0 - t_seq) ** 2 * p0y + 2.0 * (1.0 - t_seq) * t_seq * cy + t_seq**2 * p2y
+                aid = f"so_cor_{other_idx}"
+                pair_lbl = f"{so_label} \u2194 {fac_lbls[other_idx]}"
+                for step_i, (px, py) in enumerate(zip(bx.tolist(), by.tolist()), start=1):
+                    arc_rows.append(
+                        {
+                            "arc_id": aid,
+                            "step": step_i,
+                            "x": px,
+                            "y": py,
+                            "cor": cv,
+                            "pair": pair_lbl,
+                        }
+                    )
+                arc_lbl_rows.append({"x": float(bx[8]), "y": float(by[8]), "lbl": f"{cv:.2f}"})
+
+        if arc_rows:
+            arc_df = pl.DataFrame(arc_rows)
+            layers.append(
+                alt.Chart(arc_df)
+                .mark_line(strokeDash=[4, 3], strokeWidth=1.4, opacity=0.72)
+                .encode(
+                    x=_x("x"),
+                    y=_y("y"),
+                    detail="arc_id:N",
+                    order="step:Q",
+                    tooltip=[
+                        alt.Tooltip("pair:N", title="Correlation"),
+                        alt.Tooltip("cor:Q", format=".3f", title="r"),
+                    ],
+                )
+            )
+            if show_params and arc_lbl_rows:
+                al_df = pl.DataFrame(arc_lbl_rows)
+                layers.append(
+                    alt.Chart(al_df)
+                    .mark_text(fontSize=max(8.0, float(font_size) - 1.0))
+                    .encode(x=_x("x"), y=_y("y"), text="lbl:N")
+                )
+
+    # Latent nodes (circles)
+    lat_names = list(fac_lbls) + ([so_label] if has_so else [])
+    lat_x = fac_x.tolist() + so_x
+    lat_y = fac_y.tolist() + so_y
+    lat_df = pl.DataFrame(
+        {
+            "x": lat_x,
+            "y": lat_y,
+            "label": [_trunc_label(nm, 14) for nm in lat_names],
+            "full": lat_names,
+            "kind": ["Latent Factor"] * len(lat_names),
+        }
+    )
+    layers.append(
+        alt.Chart(lat_df)
+        .mark_point(shape="circle", size=1800, filled=True, fillOpacity=0.12, strokeWidth=1.8)
+        .encode(
+            x=_x("x"),
+            y=_y("y"),
+            tooltip=[
+                alt.Tooltip("full:N", title="Factor"),
+                alt.Tooltip("kind:N", title="Node Type"),
+            ],
+        )
+    )
+    layers.append(
+        alt.Chart(lat_df)
+        .mark_text(fontSize=float(font_size), fontWeight="bold")
+        .encode(x=_x("x"), y=_y("y"), text="label:N")
+    )
+
+    # Indicator nodes (rectangles)
+    bw = 0.85 if rotated else 0.42
+    bh = 0.34 if rotated else 0.42
+    ind_rows: list[dict[str, object]] = []
+    for i in range(n_ind):
+        rv = float(rvar[i]) if (rvar is not None and math.isfinite(float(rvar[i]))) else None
+        ind_rows.append(
+            {
+                "x": float(ind_x[i]),
+                "y": float(ind_y[i]),
+                "x_lo": float(ind_x[i]) - bw,
+                "x_hi": float(ind_x[i]) + bw,
+                "y_lo": float(ind_y[i]) - bh,
+                "y_hi": float(ind_y[i]) + bh,
+                "label": _trunc_label(ind_lbls[i], 14),
+                "full": ind_lbls[i],
+                "resid": rv,
+            }
+        )
+    ind_df = pl.DataFrame(ind_rows)
+    ind_tt = [alt.Tooltip("full:N", title="Indicator")]
+    if rvar is not None:
+        ind_tt.append(alt.Tooltip("resid:Q", format=".3f", title="Residual / Uniqueness"))
+    layers.append(
+        alt.Chart(ind_df)
+        .mark_rect(cornerRadius=3, fillOpacity=0.08, strokeWidth=1.4)
+        .encode(x=_x("x_lo"), x2="x_hi:Q", y=_y("y_lo"), y2="y_hi:Q", tooltip=ind_tt)
+    )
+    layers.append(
+        alt.Chart(ind_df)
+        .mark_text(fontSize=float(font_size))
+        .encode(x=_x("x"), y=_y("y"), text="label:N")
+    )
+
+    # Residual variance stubs
+    if show_variances and rvar is not None:
+        res_rows: list[dict[str, object]] = []
+        for i in range(n_ind):
+            rv = float(rvar[i])
+            if not math.isfinite(rv):
+                continue
+            if rotated:
+                res_rows.append(
+                    {
+                        "x": float(ind_x[i]) + bw,
+                        "x2": float(ind_x[i]) + bw + 0.55,
+                        "y": float(ind_y[i]),
+                        "y2": float(ind_y[i]),
+                        "tx": float(ind_x[i]) + bw + 0.70,
+                        "ty": float(ind_y[i]),
+                        "lbl": f"{rv:.2f}",
+                    }
+                )
+            else:
+                res_rows.append(
+                    {
+                        "x": float(ind_x[i]),
+                        "x2": float(ind_x[i]),
+                        "y": float(ind_y[i]) - bh,
+                        "y2": float(ind_y[i]) - bh - 0.55,
+                        "tx": float(ind_x[i]),
+                        "ty": float(ind_y[i]) - bh - 0.75,
+                        "lbl": f"{rv:.2f}",
+                    }
+                )
+        if res_rows:
+            res_df = pl.DataFrame(res_rows)
+            layers.append(
+                alt.Chart(res_df)
+                .mark_rule(strokeDash=[3, 2], strokeWidth=1.2, opacity=0.7)
+                .encode(x=_x("x"), y=_y("y"), x2="x2:Q", y2="y2:Q")
+            )
+            if show_params:
+                layers.append(
+                    alt.Chart(res_df)
+                    .mark_text(
+                        fontSize=max(8.0, float(font_size) - 1.0),
+                        align="left" if rotated else "center",
+                    )
+                    .encode(x=_x("tx"), y=_y("ty"), text="lbl:N")
+                )
+
+    # Latent factor variance stubs (dashed self-loops / outward stubs)
+    if show_variances and lvar is not None:
+        lres_rows: list[dict[str, object]] = []
+        for idx_l, (lx, ly) in enumerate(zip(lat_x, lat_y)):
+            if idx_l >= len(lvar):
+                continue
+            lv = float(lvar[idx_l])
+            if not math.isfinite(lv):
+                continue
+            if rotated:
+                lres_rows.append(
+                    {
+                        "x": float(lx) - 0.50,
+                        "x2": float(lx) - 0.92,
+                        "y": float(ly),
+                        "y2": float(ly),
+                        "tx": float(lx) - 1.02,
+                        "ty": float(ly),
+                        "lbl": f"{lv:.2f}",
+                    }
+                )
+            else:
+                lres_rows.append(
+                    {
+                        "x": float(lx),
+                        "x2": float(lx),
+                        "y": float(ly) + 0.50,
+                        "y2": float(ly) + 0.92,
+                        "tx": float(lx),
+                        "ty": float(ly) + 1.06,
+                        "lbl": f"{lv:.2f}",
+                    }
+                )
+        if lres_rows:
+            lres_df = pl.DataFrame(lres_rows)
+            layers.append(
+                alt.Chart(lres_df)
+                .mark_rule(strokeDash=[3, 2], strokeWidth=1.2, opacity=0.7)
+                .encode(x=_x("x"), y=_y("y"), x2="x2:Q", y2="y2:Q")
+            )
+            if show_params:
+                layers.append(
+                    alt.Chart(lres_df)
+                    .mark_text(
+                        fontSize=max(8.0, float(font_size) - 1.0),
+                        align="right" if rotated else "center",
+                    )
+                    .encode(x=_x("tx"), y=_y("ty"), text="lbl:N")
+                )
+
+    # Indicator & latent means / intercepts
+    if show_means and (mu_vec is not None or lmu_vec is not None):
+        m_rows: list[dict[str, object]] = []
+        if mu_vec is not None:
+            for i in range(n_ind):
+                mv = float(mu_vec[i])
+                if not math.isfinite(mv):
+                    continue
+                m_rows.append(
+                    {
+                        "x": float(ind_x[i]) + bw + 0.15 if rotated else float(ind_x[i]),
+                        "y": float(ind_y[i]) + bh + 0.20 if rotated else float(ind_y[i]) - bh - 1.20,
+                        "lbl": f"\u03bc={mv:.2f}",
+                    }
+                )
+        if lmu_vec is not None:
+            for idx_l, (lx, ly) in enumerate(zip(lat_x, lat_y)):
+                if idx_l >= len(lmu_vec):
+                    continue
+                lmv = float(lmu_vec[idx_l])
+                if not math.isfinite(lmv):
+                    continue
+                m_rows.append(
+                    {
+                        "x": float(lx) - 0.65 if rotated else float(lx),
+                        "y": float(ly) + 0.62 if rotated else float(ly) + 0.65,
+                        "lbl": f"\u03bc={lmv:.2f}",
+                    }
+                )
+        if m_rows:
+            layers.append(
+                alt.Chart(pl.DataFrame(m_rows))
+                .mark_text(fontSize=max(8.0, float(font_size) - 1.5))
+                .encode(x=_x("x"), y=_y("y"), text="lbl:N")
+            )
+
+    chart = alt.layer(*layers)
+    if edge_rows:
+        chart = chart.resolve_scale(color="shared").resolve_legend(color="shared")
+    return chart.properties(width=int(width), height=int(height))
+
+
+def build_misfit_heatmap(
+    res_cor: np.ndarray,
+    labels: Sequence[str],
+    *,
+    width: int = 460,
+    height: int = 420,
+) -> alt.LayerChart | alt.Chart | None:
+    """Build a theme-free lower-triangle |Residual r| heatmap via `jasp_graphs.heatmap`."""
+    mat = np.abs(np.asarray(res_cor, dtype=np.float64))
+    n = len(labels)
+    if n < 2 or mat.shape != (n, n):
+        return None
+    # Mask upper triangle as NaN so `jg.heatmap` renders only lower triangle cleanly
+    masked = mat.copy()
+    iu = np.triu_indices(n, k=1)
+    masked[iu] = np.nan
+    return jg.heatmap(
+        labels,
+        labels,
+        masked,
+        value_label="|Residual r|",
+        annotate=True,
+        value_format=".2f",
+        color_scheme="blues",
+        domain_mid=None,
+        width=int(width),
+        height=int(height),
+    )
+
+
+_LCA_PALETTE = [
+    "#4E79A7",
+    "#F28E2B",
+    "#E15759",
+    "#76B7B2",
+    "#59A14F",
+    "#EDC948",
+    "#B07AA1",
+    "#FF9DA7",
+    "#9C755F",
+    "#BAB0AC",
+]
+
+
+def build_lca_profile_plot(
+    rows: Sequence[dict[str, object]],
+    *,
+    indicator_labels: Sequence[str],
+    class_levels: Sequence[str],
+    rotate_labels: bool = False,
+    show_legend: bool = False,
+    levels_by_indicator: Sequence[tuple[str, Sequence[str]]] | None = None,
+    width: int = 520,
+    panel_height: int = 170,
+) -> alt.FacetChart | None:
+    """Build a theme-free faceted grouped bar chart of LCA item-response probabilities."""
+    if not rows:
+        return None
+    df = pl.DataFrame(rows)
+    ind_lbls = [jg.decode_label(str(x)) for x in indicator_labels]
+    cat_keys = list(dict.fromkeys(str(r["category_key"]) for r in rows))
+    ax_x = alt.Axis(title=None, labelAngle=-45 if rotate_labels else 0)
+
+    if show_legend and levels_by_indicator:
+        all_lvls = list(
+            dict.fromkeys(str(lv) for _, lvls in levels_by_indicator for lv in lvls)
+        )
+        cat_color = {
+            lv: _LCA_PALETTE[idx % len(_LCA_PALETTE)] for idx, lv in enumerate(all_lvls)
+        }
+        dom: list[str] = []
+        rng: list[str] = []
+        lbl_map: dict[str, str] = {}
+        for i, (ind_name, lvls) in enumerate(levels_by_indicator):
+            if i > 0:
+                spc_k = f"__SPC__{i}"
+                dom.append(spc_k)
+                rng.append("rgba(0,0,0,0)")
+                lbl_map[spc_k] = ""
+            hdr_k = f"__HDR__{i}"
+            dom.append(hdr_k)
+            rng.append("rgba(0,0,0,0)")
+            lbl_map[hdr_k] = jg.decode_label(str(ind_name))
+            for j, lv in enumerate(lvls):
+                cat_k = f"__CAT__{i}__{j}"
+                dom.append(cat_k)
+                rng.append(cat_color[str(lv)])
+                lbl_map[cat_k] = f"  {lv}"
+        leg = alt.Legend(
+            title=None,
+            values=dom,
+            labelExpr=f"indexof(datum.value, '__SPC__') === 0 ? '' : (({json.dumps(lbl_map)})[datum.value] || datum.value)",
+            labelFontWeight=alt.ExprRef(
+                "indexof(datum.value, '__HDR__') === 0 ? 'bold' : 'normal'"
+            ),
+        )
+        color_enc = alt.Color(
+            "category_key:N",
+            scale=alt.Scale(domain=dom, range=rng),
+            legend=leg,
+        )
+    else:
+        leg = alt.Legend(title="Level") if show_legend else None
+        color_enc = alt.Color(
+            "category_key:N",
+            title="Level",
+            sort=cat_keys,
+            legend=leg,
+        )
+
+    base = (
+        alt.Chart(df)
+        .mark_bar(opacity=0.88)
+        .encode(
+            x=alt.X("indicator:N", title=None, sort=ind_lbls, axis=ax_x),
+            xOffset=alt.XOffset("category_key:N", sort=cat_keys),
+            y=alt.Y("probability:Q", title="Probability", scale=alt.Scale(domain=[0.0, 1.0])),
+            color=color_enc,
+            tooltip=[
+                alt.Tooltip("class:N", title="Class"),
+                alt.Tooltip("indicator:N", title="Indicator"),
+                alt.Tooltip("category:N", title="Category"),
+                alt.Tooltip("probability:Q", format=".3f", title="Probability"),
+            ],
+        )
+        .properties(width=int(width), height=int(panel_height))
+    )
+    return base.facet(
+        row=alt.Row("class:N", title=None, sort=list(class_levels)),
+        spacing=12,
+    )
