@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Sequence
 
@@ -587,20 +586,6 @@ def build_misfit_heatmap(
     )
 
 
-_LCA_PALETTE = [
-    "#4E79A7",
-    "#F28E2B",
-    "#E15759",
-    "#76B7B2",
-    "#59A14F",
-    "#EDC948",
-    "#B07AA1",
-    "#FF9DA7",
-    "#9C755F",
-    "#BAB0AC",
-]
-
-
 def build_lca_profile_plot(
     rows: Sequence[dict[str, object]],
     *,
@@ -613,59 +598,20 @@ def build_lca_profile_plot(
     panel_height: int = 170,
 ) -> alt.FacetChart | None:
     """Build a theme-free faceted grouped bar chart of LCA item-response probabilities."""
+    del levels_by_indicator  # kept for backwards compatibility; category_key carries item prefix
     if not rows:
         return None
     df = pl.DataFrame(rows)
     ind_lbls = [jg.decode_label(str(x)) for x in indicator_labels]
     cat_keys = list(dict.fromkeys(str(r["category_key"]) for r in rows))
     ax_x = alt.Axis(title=None, labelAngle=-45 if rotate_labels else 0)
-
-    if show_legend and levels_by_indicator:
-        all_lvls = list(
-            dict.fromkeys(str(lv) for _, lvls in levels_by_indicator for lv in lvls)
-        )
-        cat_color = {
-            lv: _LCA_PALETTE[idx % len(_LCA_PALETTE)] for idx, lv in enumerate(all_lvls)
-        }
-        dom: list[str] = []
-        rng: list[str] = []
-        lbl_map: dict[str, str] = {}
-        for i, (ind_name, lvls) in enumerate(levels_by_indicator):
-            if i > 0:
-                spc_k = f"__SPC__{i}"
-                dom.append(spc_k)
-                rng.append("rgba(0,0,0,0)")
-                lbl_map[spc_k] = ""
-            hdr_k = f"__HDR__{i}"
-            dom.append(hdr_k)
-            rng.append("rgba(0,0,0,0)")
-            lbl_map[hdr_k] = jg.decode_label(str(ind_name))
-            for j, lv in enumerate(lvls):
-                cat_k = f"__CAT__{i}__{j}"
-                dom.append(cat_k)
-                rng.append(cat_color[str(lv)])
-                lbl_map[cat_k] = f"  {lv}"
-        leg = alt.Legend(
-            title=None,
-            values=dom,
-            labelExpr=f"indexof(datum.value, '__SPC__') === 0 ? '' : (({json.dumps(lbl_map)})[datum.value] || datum.value)",
-            labelFontWeight=alt.ExprRef(
-                "indexof(datum.value, '__HDR__') === 0 ? 'bold' : 'normal'"
-            ),
-        )
-        color_enc = alt.Color(
-            "category_key:N",
-            scale=alt.Scale(domain=dom, range=rng),
-            legend=leg,
-        )
-    else:
-        leg = alt.Legend(title="Level") if show_legend else None
-        color_enc = alt.Color(
-            "category_key:N",
-            title="Level",
-            sort=cat_keys,
-            legend=leg,
-        )
+    leg = alt.Legend(title="Response Category") if show_legend else None
+    color_enc = alt.Color(
+        "category_key:N",
+        title="Response Category",
+        sort=cat_keys,
+        legend=leg,
+    )
 
     base = (
         alt.Chart(df)

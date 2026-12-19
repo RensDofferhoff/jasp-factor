@@ -648,7 +648,6 @@ def _emit_lca_model_outputs(
         all_same = len(lvls_by_var) <= 1 or all(
             lv == lvls_by_var[0] for lv in lvls_by_var[1:]
         )
-        grouped_leg = bool(opts.item_response_probabilities_plot_legend and not all_same)
         plot_rows: list[dict[str, object]] = []
         for i, dv in enumerate(disp_names):
             lvls = lvls_by_var[i]
@@ -656,7 +655,7 @@ def _emit_lca_model_outputs(
             for ci in range(k):
                 cls_lbl = f"Class {ci + 1}"
                 for j, lv in enumerate(lvls):
-                    ck = f"__CAT__{i}__{j}" if grouped_leg else lv
+                    ck = lv if all_same else f"{dv}: {lv}"
                     plot_rows.append(
                         {
                             "indicator": dv,
@@ -670,7 +669,7 @@ def _emit_lca_model_outputs(
         p_w = max(
             420,
             120 * len(indicators)
-            + (160 if opts.item_response_probabilities_plot_legend else 0),
+            + (140 if opts.item_response_probabilities_plot_legend else 0),
         )
         pan_h = max(
             140,
@@ -683,7 +682,6 @@ def _emit_lca_model_outputs(
             class_levels=class_lvls,
             rotate_labels=opts.item_response_probabilities_plot_label_rotation,
             show_legend=opts.item_response_probabilities_plot_legend,
-            levels_by_indicator=(list(zip(disp_names, lvls_by_var)) if grouped_leg else None),
             width=p_w,
             panel_height=pan_h,
         )

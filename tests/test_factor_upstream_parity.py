@@ -537,4 +537,7 @@ def test_lca_boundary_se_include_na_df_and_legend_plot(tmp_path: Path) -> None:
         },
         tmp_path=tmp_path / "lca_mixed_legend",
     )
-    assert "__SPC__" in json.dumps(r_mixed.plot("plots/item_probs").spec)
+    # Mixed category levels across indicators emit clean item-prefixed category keys (matching R NG)
+    spec_json = json.dumps(r_mixed.plot("plots/item_probs").spec)
+    assert "item1: " in spec_json
+    assert "item2: " in spec_json
