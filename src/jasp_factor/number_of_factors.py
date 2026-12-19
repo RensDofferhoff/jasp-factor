@@ -13,6 +13,7 @@ from ._common import (
     bic_sabic_seq_chisq,
     coerce_float,
     coerce_str_list,
+    compute_poly_cor,
     cov_to_cor,
     ekc_criterion,
     extract_var_types_from_envelope,
@@ -21,7 +22,6 @@ from ._common import (
     pairwise_cov_cor,
     prepare_pca_efa_data,
     step_parallel_analysis,
-    step_poly_cor,
     velicer_map,
     vss_criterion,
 )
@@ -140,7 +140,7 @@ def numberOfFactors(data: jasp.Dataset, opts: NumberOfFactorsOptions) -> jasp.Re
 
     if use_poly:
         assert prep.X is not None
-        cor_mat = step_poly_cor(prep.X, prep.var_types, tuple(prep.amap.display))
+        cor_mat = compute_poly_cor(prep.X, prep.var_types, tuple(prep.amap.display))
     elif opts.data_type == "varianceCovariance":
         assert prep.cov_mat is not None
         cor_mat = cov_to_cor(prep.cov_mat)

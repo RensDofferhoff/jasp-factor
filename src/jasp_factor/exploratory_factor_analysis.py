@@ -16,6 +16,7 @@ from ._common import (
     coerce_float,
     coerce_single_str,
     coerce_str_list,
+    compute_poly_cor,
     cov_to_cor,
     emit_bartlett_table,
     emit_kmo_table,
@@ -31,7 +32,6 @@ from ._common import (
     step_kmo,
     step_mardia,
     step_parallel_analysis,
-    step_poly_cor,
 )
 from ._plots import build_path_diagram, build_scree_plot
 from ._rotations import rotate_loadings
@@ -407,17 +407,15 @@ def _extract_minrank(S: np.ndarray, nf: int, *, use_cov: bool) -> tuple[np.ndarr
 
 
 @jasp.step(cache="auto")
-def _step_efa_fit(
+def _step_efa_extract(
     mat_input: np.ndarray,
-    X_raw: np.ndarray | None,
     pair_counts: np.ndarray | None,
     n_fac: int,
-    rotate: str,
     fm_name: str,
     use_cov: bool,
     n_obs: int,
-    want_scores: bool,
 ) -> dict[str, Any]:
+    """Factor extraction step (decoupled from rotation & factor scores)."""
     M = 0.5 * (mat_input + mat_input.T)
     p = M.shape[0]
     k = min(max(1, int(n_fac)), p)
@@ -467,6 +465,35 @@ def _step_efa_fit(
     else:
         raise ValueError(f"Unsupported factoring method: {fm_name!r}")
 
+    return {
+        "M_use": M_use,
+        "R_cor": R_cor,
+        "evals_orig": evals_orig,
+        "L_unrot": L_unrot,
+        "uniquenesses": uniquenesses,
+        "red_evals": red_evals,
+        "k": k,
+        "p": p,
+    }
+
+
+@jasp.step(cache="auto")
+def _step_efa_rotate(
+    ext: dict[str, Any],
+    rotate: str,
+    use_cov: bool,
+    n_obs: int,
+) -> dict[str, Any]:
+    """Rotation & goodness-of-fit step (reuses cached extraction via STEP_REF; decoupled from scores)."""
+    M_base = ext["M_use"]
+    R_cor = ext["R_cor"]
+    evals_orig = ext["evals_orig"]
+    L_unrot = ext["L_unrot"]
+    uniquenesses = ext["uniquenesses"]
+    red_evals = ext["red_evals"]
+    k = int(ext["k"])
+    p = int(ext["p"])
+
     rot = rotate_loadings(L_unrot, rotate, kaiser_wrap=(rotate == "promax"), sort_by="vaf")
     L_pat = rot.loadings
     L_str = rot.structure
@@ -475,7 +502,6 @@ def _step_efa_fit(
     fac_names = [f"Factor {i + 1}" for i in range(k)]
     path_fac_names = [f"F{i + 1}" for i in range(k)]
 
-    M_base = M_use
     C_hat = L_pat @ Phi @ L_pat.T
     residual = M_base - C_hat
 
@@ -571,31 +597,6 @@ def _step_efa_fit(
     prop_rot = ss_rot / tot_eig
     cum_rot = np.cumsum(prop_rot)
 
-    scores: np.ndarray | None = None
-    if want_scores and X_raw is not None and X_raw.shape[0] > 0:
-        row_any = np.any(np.isfinite(X_raw), axis=1)
-        if np.any(row_any):
-            means = np.nanmean(X_raw, axis=0, keepdims=True)
-            means = np.where(np.isfinite(means), means, 0.0)
-            Xc = X_raw - means
-            if not use_cov:
-                sds = np.nanstd(X_raw, axis=0, ddof=1, keepdims=True)
-                sds = np.where(np.isfinite(sds) & (sds > 1e-12), sds, 1.0)
-                Xc = Xc / sds
-            col_meds = np.nanmedian(Xc, axis=0)
-            col_meds = np.where(np.isfinite(col_meds), col_meds, 0.0)
-            miss = ~np.isfinite(Xc)
-            if np.any(miss):
-                Xc = Xc.copy()
-                r_m, c_m = np.where(miss)
-                Xc[r_m, c_m] = col_meds[c_m]
-            try:
-                W = np.linalg.solve(nearest_pd(M_base, corr=not use_cov, eps=1e-8), L_str)
-            except np.linalg.LinAlgError:
-                W = np.linalg.pinv(M_base) @ L_str
-            scores = Xc @ W
-            scores[~row_any, :] = np.nan
-
     return {
         "fac_names": fac_names,
         "path_fac_names": path_fac_names,
@@ -621,8 +622,41 @@ def _step_efa_fit(
         "cfi": cfi,
         "bic": bic,
         "srmr": srmr,
-        "scores": scores,
     }
+
+
+def _compute_efa_scores(
+    X_raw: np.ndarray,
+    M_base: np.ndarray,
+    L_str: np.ndarray,
+    use_cov: bool,
+) -> np.ndarray | None:
+    if X_raw.shape[0] == 0:
+        return None
+    row_any = np.any(np.isfinite(X_raw), axis=1)
+    if not np.any(row_any):
+        return None
+    means = np.nanmean(X_raw, axis=0, keepdims=True)
+    means = np.where(np.isfinite(means), means, 0.0)
+    Xc = X_raw - means
+    if not use_cov:
+        sds = np.nanstd(X_raw, axis=0, ddof=1, keepdims=True)
+        sds = np.where(np.isfinite(sds) & (sds > 1e-12), sds, 1.0)
+        Xc = Xc / sds
+    col_meds = np.nanmedian(Xc, axis=0)
+    col_meds = np.where(np.isfinite(col_meds), col_meds, 0.0)
+    miss = ~np.isfinite(Xc)
+    if np.any(miss):
+        Xc = Xc.copy()
+        r_m, c_m = np.where(miss)
+        Xc[r_m, c_m] = col_meds[c_m]
+    try:
+        W = np.linalg.solve(nearest_pd(M_base, corr=not use_cov, eps=1e-8), L_str)
+    except np.linalg.LinAlgError:
+        W = np.linalg.pinv(M_base) @ L_str
+    scores = Xc @ W
+    scores[~row_any, :] = np.nan
+    return scores
 
 
 @jasp.analysis(
@@ -668,7 +702,7 @@ def exploratoryFactorAnalysis(
     pair_counts: np.ndarray | None = None
     if use_poly:
         assert prep.X is not None
-        cor_mat = step_poly_cor(prep.X, prep.var_types, tuple(prep.amap.display))
+        cor_mat = compute_poly_cor(prep.X, prep.var_types, tuple(prep.amap.display))
         decomp_mat = cor_mat
     elif opts.data_type == "varianceCovariance":
         assert prep.cov_mat is not None
@@ -720,17 +754,21 @@ def exploratoryFactorAnalysis(
         else opts.rotation_method_oblique
     )
 
-    fit = _step_efa_fit(
+    ext = _step_efa_extract(
         decomp_mat,
-        prep.X if opts.data_type == "raw" else None,
-        pair_counts,
+        pair_counts if opts.factoring_method == "minimumChiSquare" else None,
         n_fac,
-        rotate,
         opts.factoring_method,
         use_cov,
         prep.n_obs,
-        opts.score_saved_to_data,
     )
+    fit_rot = _step_efa_rotate(ext, rotate, use_cov, prep.n_obs)
+    scores_arr = (
+        _compute_efa_scores(prep.X, ext["M_use"], fit_rot["structure"], use_cov)
+        if (opts.score_saved_to_data and opts.data_type == "raw" and prep.X is not None)
+        else None
+    )
+    fit = {**fit_rot, "scores": scores_arr}
 
     fac_names: list[str] = list(fit["fac_names"])
     path_fac_names: list[str] = list(fit.get("path_fac_names", [f"F{i + 1}" for i in range(len(fac_names))]))

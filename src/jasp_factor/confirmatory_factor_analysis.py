@@ -1891,7 +1891,6 @@ def _step_cfa_fit(
     group_Xs: tuple[np.ndarray | None, ...],
     group_covs: tuple[np.ndarray | None, ...],
     group_ns: tuple[int, ...],
-    group_labels: tuple[str, ...],
     var_types: tuple[str, ...],
     factor_ind_idx: tuple[tuple[int, ...], ...],
     so_indices: tuple[int, ...],
@@ -1904,10 +1903,7 @@ def _step_cfa_fit(
     factors_uncorr: bool,
     estimator: str,
     se_type: str,
-    bootstrap_samples: int,
     na_action: str,
-    standardized: str,
-    ci_level: float,
     package_mimiced: str,
     residual_variances: bool,
     manifest_intercepts_fixed_to_zero: bool,
@@ -1917,8 +1913,6 @@ def _step_cfa_fit(
     thresholds_flag: bool,
     scaling_parameter: bool,
     dependent_variables_correlated: bool,
-    set_seed: bool,
-    seed: int,
 ) -> dict[str, Any]:
     p = len(var_types)
     n_groups = len(group_ns)
@@ -1963,7 +1957,6 @@ def _step_cfa_fit(
     )
 
     # Resolve base estimator, SE mode, and test statistic mode
-    is_boot = se_type == "bootstrap"
     base_est = eff_est
     if eff_est in ("mlm", "mlmv", "mlmvs", "mlf", "mlr"):
         base_est = "ml"
@@ -3188,7 +3181,7 @@ def _step_cfa_fit(
     std_lv_se = np.where(std_lv_se < 1e-8, 0.0, std_lv_se)
     std_all_se = np.where(std_all_se < 1e-8, 0.0, std_all_se)
 
-    # Standard unstandardized SEs & CIs (overwritten below if bootstrap)
+    # Standard unstandardized SEs (bootstrap runs in a separate cached/uncached step)
     entry_se = np.zeros(len(spec.entries), dtype=np.float64)
     for idx, e in enumerate(spec.entries):
         if e.free_idx >= 0:
@@ -3206,129 +3199,6 @@ def _step_cfa_fit(
                 entry_se[idx] = 0.0
                 std_lv_se[idx] = 0.0
                 # std_all_se remains non-zero via delta method!
-
-    z_crit = float(stats.norm.ppf(0.5 + 0.5 * ci_level))
-    entry_ci_lo = vals_hat - z_crit * entry_se
-    entry_ci_hi = vals_hat + z_crit * entry_se
-    std_lv_ci_lo = std_lv - z_crit * std_lv_se
-    std_lv_ci_hi = std_lv + z_crit * std_lv_se
-    std_all_ci_lo = std_all - z_crit * std_all_se
-    std_all_ci_hi = std_all + z_crit * std_all_se
-    for idx, e in enumerate(spec.entries):
-        if e.free_idx < 0 and not e.is_derived_first:
-            entry_ci_lo[idx] = entry_ci_hi[idx] = float(vals_hat[idx])
-
-    # Bootstrap SEs & Empirical Percentile CIs (if requested)
-    n_boot_ok = 0
-    if is_boot and data_type == "raw" and not has_ordinal:
-        rng = np.random.default_rng(int(seed) if set_seed else None)
-        bt_vals_list: list[np.ndarray] = []
-        bt_lv_list: list[np.ndarray] = []
-        bt_all_list: list[np.ndarray] = []
-        for _b in range(int(bootstrap_samples)):
-            jasp.check_cancelled()
-            b_Ss: list[np.ndarray] = []
-            b_mus: list[np.ndarray] = []
-            for g, gd in enumerate(grp_data):
-                Xb = gd.X_complete if gd.X_complete is not None else gd.X_raw
-                if Xb is None or len(Xb) < p + 2:
-                    continue
-                idx_b = rng.integers(0, len(Xb), size=len(Xb))
-                X_sam = Xb[idx_b]
-                if not np.all(np.isfinite(X_sam)):
-                    S_b, _ = pairwise_cov_cor(X_sam, corr=False)
-                    S_b = nearest_pd(S_b * (len(Xb) - 1) / float(len(Xb)), corr=False, eps=1e-7)
-                    mu_b = np.nanmean(X_sam, axis=0)
-                else:
-                    mu_b = np.mean(X_sam, axis=0)
-                    Xc_b = X_sam - mu_b[None, :]
-                    S_b = (Xc_b.T @ Xc_b) / float(len(Xb))
-                    S_b = 0.5 * (S_b + S_b.T)
-                b_Ss.append(S_b)
-                b_mus.append(mu_b)
-            if len(b_Ss) != n_groups:
-                break
-
-            def _b_obj(th: np.ndarray) -> tuple[float, np.ndarray]:
-                vs = _expand_entry_values(spec, th)
-                ge = np.zeros(len(spec.entries), dtype=np.float64)
-                tf = 0.0
-                for gg in range(n_groups):
-                    L1b, Bb, Pdb, Thb, nub, alpb = _assemble_group_mats(spec, vs, gg)
-                    Sigb, mub, _, _, _ = _implied_moments(spec, L1b, Bb, Pdb, Thb, nub, alpb)
-                    wt_g = float(grp_data[gg].n_obs) / float(N_total)
-                    if opt_est == "gls":
-                        try:
-                            S_inv_b = np.linalg.inv(nearest_pd(b_Ss[gg], corr=False, eps=1e-7))
-                        except np.linalg.LinAlgError:
-                            return 1e12, np.zeros_like(th)
-                        D_b = Sigb - b_Ss[gg]
-                        DS_b = D_b @ S_inv_b
-                        fg_b = 0.5 * float(np.sum(DS_b * DS_b.T))
-                        gs_b = S_inv_b @ DS_b
-                        gm_b = (-2.0 * S_inv_b @ (b_mus[gg] - mub)) if mean_eff_model else None
-                    elif opt_est in ("dwls", "uls", "wls"):
-                        Wg_b = w_mats_fit[gg]
-                        if mean_eff_model:
-                            dv = np.concatenate((mub - b_mus[gg], Sigb[vech_r, vech_c] - b_Ss[gg][vech_r, vech_c]))
-                            wd = Wg_b @ dv
-                            fg_b = float(np.dot(dv, wd))
-                            gm_b = 2.0 * wd[:p]
-                            gs_b = _unvech_sym_grad(2.0 * wd[p:], p)
-                        else:
-                            dv = Sigb[vech_r, vech_c] - b_Ss[gg][vech_r, vech_c]
-                            wd = Wg_b @ dv
-                            fg_b = float(np.dot(dv, wd))
-                            gs_b = _unvech_sym_grad(2.0 * wd, p)
-                            gm_b = None
-                    else:
-                        try:
-                            ch = np.linalg.cholesky(Sigb)
-                        except np.linalg.LinAlgError:
-                            return 1e12, np.zeros_like(th)
-                        inv_Sb = np.linalg.inv(Sigb)
-                        ld_b = 2.0 * float(np.sum(np.log(np.diag(ch))))
-                        dm = (b_mus[gg] - mub) if mean_eff_model else np.zeros(p)
-                        Tm = b_Ss[gg] + np.outer(dm, dm)
-                        fg_b = ld_b + float(np.sum(Tm * inv_Sb)) - p
-                        gs_b = inv_Sb - inv_Sb @ Tm @ inv_Sb
-                        gm_b = (-2.0 * (inv_Sb @ dm)) if mean_eff_model else None
-                    tf += wt_g * fg_b
-                    _accumulate_group_grad(spec, gg, wt_g * gs_b, (wt_g * gm_b) if gm_b is not None else None, L1b, Bb, Pdb, nub, alpb, ge)
-                return float(tf), _entries_to_theta_grad(spec, ge)
-
-            bres = optimize.minimize(_b_obj, theta_hat, jac=True, method="L-BFGS-B", bounds=bounds, options={"ftol": 1e-11, "gtol": 1e-7, "maxiter": 400})
-            if bres.success and float(bres.fun) < 1e10:
-                vb = _expand_entry_values(spec, bres.x)
-                slv_b, sall_b = _compute_std_vectors(spec, vb, grp_data)
-                bt_vals_list.append(vb)
-                bt_lv_list.append(slv_b)
-                bt_all_list.append(sall_b)
-
-        n_boot_ok = len(bt_vals_list)
-        if n_boot_ok >= 3:
-            lo_q = 100.0 * 0.5 * (1.0 - ci_level)
-            hi_q = 100.0 * (1.0 - 0.5 * (1.0 - ci_level))
-            bt_v = np.vstack(bt_vals_list)
-            bt_l = np.vstack(bt_lv_list)
-            bt_a = np.vstack(bt_all_list)
-
-            entry_se = np.std(bt_v, axis=0, ddof=1)
-            entry_ci_lo = np.percentile(bt_v, lo_q, axis=0)
-            entry_ci_hi = np.percentile(bt_v, hi_q, axis=0)
-
-            std_lv_se = np.std(bt_l, axis=0, ddof=1)
-            std_lv_ci_lo = np.percentile(bt_l, lo_q, axis=0)
-            std_lv_ci_hi = np.percentile(bt_l, hi_q, axis=0)
-
-            std_all_se = np.std(bt_a, axis=0, ddof=1)
-            std_all_ci_lo = np.percentile(bt_a, lo_q, axis=0)
-            std_all_ci_hi = np.percentile(bt_a, hi_q, axis=0)
-
-            for idx_e, e in enumerate(spec.entries):
-                if e.free_idx < 0 and not e.is_derived_first:
-                    entry_se[idx_e] = 0.0
-                    entry_ci_lo[idx_e] = entry_ci_hi[idx_e] = float(vals_hat[idx_e])
 
     # Fit measures matching lavaan 0.6
     N_rmsea = float(max(N_total - n_groups, 1)) if package_mimiced == "eqs" else float(N_total)
@@ -3605,21 +3475,20 @@ def _step_cfa_fit(
 
     return {
         "spec": spec,
-        "group_labels": list(group_labels),
+        "eff_na": eff_na,
+        "theta_hat": theta_hat,
+        "bounds": bounds,
+        "w_mats_fit": w_mats_fit,
+        "opt_est": opt_est,
+        "mean_eff_model": mean_eff_model,
         "n_obs_list": [gd.n_obs for gd in grp_data],
         "n_total": N_total,
         "vals": vals_hat,
         "se": entry_se,
-        "ci_lo": entry_ci_lo,
-        "ci_hi": entry_ci_hi,
         "std_lv": std_lv,
         "std_lv_se": std_lv_se,
-        "std_lv_ci_lo": std_lv_ci_lo,
-        "std_lv_ci_hi": std_lv_ci_hi,
         "std_all": std_all,
         "std_all_se": std_all_se,
-        "std_all_ci_lo": std_all_ci_lo,
-        "std_all_ci_hi": std_all_ci_hi,
         "eff_est": eff_est_disp,
         "test_type": (
             "satorra.bentler"
@@ -3632,12 +3501,7 @@ def _step_cfa_fit(
             if is_mean_var_adj
             else "standard"
         ),
-        "se_type_used": (
-            "bootstrap"
-            if is_boot
-            else ("robust.sem" if want_robust_se else "standard")
-        ),
-        "n_boot_ok": n_boot_ok,
+        "se_type_used": "robust.sem" if want_robust_se else "standard",
         "ordered": has_ordinal,
         "ord_mask": ord_mask,
         "ord_thresholds": [gd.thresholds for gd in grp_data],
@@ -3681,6 +3545,132 @@ def _step_cfa_fit(
         "mi_by_group": mi_rows_by_group,
         "scores_by_group": scores_by_group,
     }
+
+
+def _cfa_bootstrap_impl(
+    fit: dict[str, Any],
+    boot_group_Xs: tuple[np.ndarray | None, ...],
+    bootstrap_samples: int,
+    seed: int | None,
+) -> dict[str, Any]:
+    """Raw CFA bootstrap parameter replicates (unstandardized, std.lv, std.all), decoupled from ci_level/standardized."""
+    spec: _ModelSpec = fit["spec"]
+    theta_hat: np.ndarray = fit["theta_hat"]
+    bounds = fit["bounds"]
+    w_mats_fit: list[np.ndarray] = fit["w_mats_fit"]
+    opt_est: str = fit["opt_est"]
+    mean_eff_model: bool = bool(fit["mean_eff_model"])
+    n_obs_list: list[int] = fit["n_obs_list"]
+    N_total: int = int(fit["n_total"])
+    n_groups = len(n_obs_list)
+    p = spec.p
+    vech_r, vech_c = np.tril_indices(p)
+
+    rng = np.random.default_rng(None if seed is None else int(seed))
+    bt_vals_list: list[np.ndarray] = []
+    bt_lv_list: list[np.ndarray] = []
+    bt_all_list: list[np.ndarray] = []
+    for _b in range(int(bootstrap_samples)):
+        jasp.check_cancelled()
+        b_Ss: list[np.ndarray] = []
+        b_mus: list[np.ndarray] = []
+        for g in range(n_groups):
+            Xb = boot_group_Xs[g]
+            if Xb is None or len(Xb) < p + 2:
+                continue
+            idx_b = rng.integers(0, len(Xb), size=len(Xb))
+            X_sam = Xb[idx_b]
+            if not np.all(np.isfinite(X_sam)):
+                S_b, _ = pairwise_cov_cor(X_sam, corr=False)
+                S_b = nearest_pd(S_b * (len(Xb) - 1) / float(len(Xb)), corr=False, eps=1e-7)
+                mu_b = np.nanmean(X_sam, axis=0)
+            else:
+                mu_b = np.mean(X_sam, axis=0)
+                Xc_b = X_sam - mu_b[None, :]
+                S_b = (Xc_b.T @ Xc_b) / float(len(Xb))
+                S_b = 0.5 * (S_b + S_b.T)
+            b_Ss.append(S_b)
+            b_mus.append(mu_b)
+        if len(b_Ss) != n_groups:
+            break
+
+        def _b_obj(th: np.ndarray) -> tuple[float, np.ndarray]:
+            vs = _expand_entry_values(spec, th)
+            ge = np.zeros(len(spec.entries), dtype=np.float64)
+            tf = 0.0
+            for gg in range(n_groups):
+                L1b, Bb, Pdb, Thb, nub, alpb = _assemble_group_mats(spec, vs, gg)
+                Sigb, mub, _, _, _ = _implied_moments(spec, L1b, Bb, Pdb, Thb, nub, alpb)
+                wt_g = float(n_obs_list[gg]) / float(N_total)
+                if opt_est == "gls":
+                    try:
+                        S_inv_b = np.linalg.inv(nearest_pd(b_Ss[gg], corr=False, eps=1e-7))
+                    except np.linalg.LinAlgError:
+                        return 1e12, np.zeros_like(th)
+                    D_b = Sigb - b_Ss[gg]
+                    DS_b = D_b @ S_inv_b
+                    fg_b = 0.5 * float(np.sum(DS_b * DS_b.T))
+                    gs_b = S_inv_b @ DS_b
+                    gm_b = (-2.0 * S_inv_b @ (b_mus[gg] - mub)) if mean_eff_model else None
+                elif opt_est in ("dwls", "uls", "wls"):
+                    Wg_b = w_mats_fit[gg]
+                    if mean_eff_model:
+                        dv = np.concatenate((mub - b_mus[gg], Sigb[vech_r, vech_c] - b_Ss[gg][vech_r, vech_c]))
+                        wd = Wg_b @ dv
+                        fg_b = float(np.dot(dv, wd))
+                        gm_b = 2.0 * wd[:p]
+                        gs_b = _unvech_sym_grad(2.0 * wd[p:], p)
+                    else:
+                        dv = Sigb[vech_r, vech_c] - b_Ss[gg][vech_r, vech_c]
+                        wd = Wg_b @ dv
+                        fg_b = float(np.dot(dv, wd))
+                        gs_b = _unvech_sym_grad(2.0 * wd, p)
+                        gm_b = None
+                else:
+                    try:
+                        ch = np.linalg.cholesky(Sigb)
+                    except np.linalg.LinAlgError:
+                        return 1e12, np.zeros_like(th)
+                    inv_Sb = np.linalg.inv(Sigb)
+                    ld_b = 2.0 * float(np.sum(np.log(np.diag(ch))))
+                    dm = (b_mus[gg] - mub) if mean_eff_model else np.zeros(p)
+                    Tm = b_Ss[gg] + np.outer(dm, dm)
+                    fg_b = ld_b + float(np.sum(Tm * inv_Sb)) - p
+                    gs_b = inv_Sb - inv_Sb @ Tm @ inv_Sb
+                    gm_b = (-2.0 * (inv_Sb @ dm)) if mean_eff_model else None
+                tf += wt_g * fg_b
+                _accumulate_group_grad(spec, gg, wt_g * gs_b, (wt_g * gm_b) if gm_b is not None else None, L1b, Bb, Pdb, nub, alpb, ge)
+            return float(tf), _entries_to_theta_grad(spec, ge)
+
+        bres = optimize.minimize(_b_obj, theta_hat, jac=True, method="L-BFGS-B", bounds=bounds, options={"ftol": 1e-11, "gtol": 1e-7, "maxiter": 400})
+        if bres.success and float(bres.fun) < 1e10:
+            vb = _expand_entry_values(spec, bres.x)
+            slv_b, sall_b = _compute_std_vectors(spec, vb)
+            bt_vals_list.append(vb)
+            bt_lv_list.append(slv_b)
+            bt_all_list.append(sall_b)
+
+    n_ok = len(bt_vals_list)
+    if n_ok == 0:
+        n_ent = len(spec.entries)
+        empty = np.empty((0, n_ent), dtype=np.float64)
+        return {"bt_vals": empty, "bt_lv": empty, "bt_all": empty, "n_boot_ok": 0}
+    return {
+        "bt_vals": np.vstack(bt_vals_list),
+        "bt_lv": np.vstack(bt_lv_list),
+        "bt_all": np.vstack(bt_all_list),
+        "n_boot_ok": n_ok,
+    }
+
+
+@jasp.step(cache="always")
+def _step_cfa_bootstrap_cached(
+    fit: dict[str, Any],
+    boot_group_Xs: tuple[np.ndarray | None, ...],
+    bootstrap_samples: int,
+    seed: int,
+) -> dict[str, Any]:
+    return _cfa_bootstrap_impl(fit, boot_group_Xs, bootstrap_samples, seed=int(seed))
 
 
 @jasp.analysis(
@@ -3819,11 +3809,16 @@ def confirmatoryFactorAnalysis(
     )
     rescov_idx = tuple((ind_to_idx[a], ind_to_idx[b]) for a, b in rescov_pairs)
 
+    if opts.data_type == "varianceCovariance" and opts.se_type in ("robust", "bootstrap"):
+        raise ValueError(
+            "Robust and bootstrap standard errors are not available for variance-covariance matrix input."
+        )
+
+    se_type_fit = "standard" if opts.se_type == "bootstrap" else opts.se_type
     fit = _step_cfa_fit(
         tuple(group_Xs),
         tuple(group_covs),
         tuple(group_ns),
-        tuple(group_labels),
         var_types,
         factor_ind_idx,
         tuple(so_indices),
@@ -3835,11 +3830,8 @@ def confirmatoryFactorAnalysis(
         opts.model_identification,
         opts.factors_uncorrelated,
         opts.estimator,
-        opts.se_type,
-        opts.bootstrap_samples,
+        se_type_fit,
         opts.na_action,
-        opts.standardized if opts.se_type == "bootstrap" else "none",
-        opts.ci_level if opts.se_type == "bootstrap" else 0.95,
         opts.package_mimiced,
         opts.residual_variances,
         opts.manifest_intercepts_fixed_to_zero,
@@ -3849,8 +3841,6 @@ def confirmatoryFactorAnalysis(
         opts.thresholds,
         opts.scaling_parameter,
         opts.dependent_variables_correlated,
-        opts.set_seed,
-        opts.seed,
     )
 
     spec: _ModelSpec = fit["spec"]
@@ -3858,10 +3848,34 @@ def confirmatoryFactorAnalysis(
     ordered_vars = bool(fit["ordered"])
     p = len(all_indics)
 
+    # Separate bootstrap step: cached with cache="always" when set_seed=True, uncached when set_seed=False
+    n_boot_ok = 0
+    bt_raw: dict[str, Any] | None = None
+    if opts.se_type == "bootstrap" and opts.data_type == "raw" and not ordered_vars:
+        boot_group_Xs_list: list[np.ndarray | None] = []
+        eff_na_fit = str(fit["eff_na"])
+        for X_g in group_Xs:
+            if X_g is None:
+                boot_group_Xs_list.append(None)
+            elif eff_na_fit == "listwise":
+                boot_group_Xs_list.append(X_g[np.all(np.isfinite(X_g), axis=1)])
+            else:
+                Xv = X_g[np.any(np.isfinite(X_g), axis=1)]
+                Xc = Xv[np.all(np.isfinite(Xv), axis=1)]
+                boot_group_Xs_list.append(Xc if len(Xc) > 0 else Xv)
+        boot_group_Xs = tuple(boot_group_Xs_list)
+        if opts.set_seed:
+            bt_raw = _step_cfa_bootstrap_cached(fit, boot_group_Xs, opts.bootstrap_samples, int(opts.seed))
+        else:
+            bt_raw = _cfa_bootstrap_impl(fit, boot_group_Xs, opts.bootstrap_samples, seed=None)
+        n_boot_ok = int(bt_raw["n_boot_ok"])
+
+    se_type_disp = "bootstrap" if opts.se_type == "bootstrap" else fit["se_type_used"]
+
     # 1. Chi-square test table
     fn_main = (
         f"The estimator is {fit['eff_est']}. The test statistic is {fit['test_type']}. "
-        f"The standard error method is {fit['se_type_used']}."
+        f"The standard error method is {se_type_disp}."
     )
     if use_scaled and opts.se_type == "standard" and ordered_vars:
         fn_main = "You may consider changing the standard error method to 'robust'. " + fn_main
@@ -4114,37 +4128,61 @@ def confirmatoryFactorAnalysis(
             ]
         report.table(id="r_squared", title="R-Squared", columns=r2_cols, rows=r2_rows)
 
-    # 5. Parameter Estimates Tables
+    # 5. Parameter Estimates Tables (compute CIs & bootstrap summaries outside resampling step)
     ci_lvl = opts.ci_level
     ci_ot = f"{round(ci_lvl * 100.0, 2):g}% Confidence Interval"
     want_std = opts.standardized != "none"
     z_crit = float(stats.norm.ppf(0.5 + 0.5 * ci_lvl))
-    if want_std and opts.standardized == "latentVariables":
-        vals_use = fit["std_lv"]
-        se_use = fit["std_lv_se"]
-        ci_lo_use = fit["std_lv_ci_lo"] if opts.se_type == "bootstrap" else (vals_use - z_crit * se_use)
-        ci_hi_use = fit["std_lv_ci_hi"] if opts.se_type == "bootstrap" else (vals_use + z_crit * se_use)
-    elif want_std:
-        vals_use = fit["std_all"]
-        se_use = fit["std_all_se"]
-        ci_lo_use = fit["std_all_ci_lo"] if opts.se_type == "bootstrap" else (vals_use - z_crit * se_use)
-        ci_hi_use = fit["std_all_ci_hi"] if opts.se_type == "bootstrap" else (vals_use + z_crit * se_use)
-    else:
-        vals_use = fit["vals"]
-        se_use = fit["se"]
-        ci_lo_use = fit["ci_lo"] if opts.se_type == "bootstrap" else (vals_use - z_crit * se_use)
-        ci_hi_use = fit["ci_hi"] if opts.se_type == "bootstrap" else (vals_use + z_crit * se_use)
     vals_arr = fit["vals"]
+
+    if bt_raw is not None and n_boot_ok >= 3:
+        lo_q = 100.0 * 0.5 * (1.0 - ci_lvl)
+        hi_q = 100.0 * (1.0 - 0.5 * (1.0 - ci_lvl))
+        bt_v = bt_raw["bt_vals"]
+        bt_l = bt_raw["bt_lv"]
+        bt_a = bt_raw["bt_all"]
+
+        if want_std and opts.standardized == "latentVariables":
+            vals_use = fit["std_lv"]
+            se_use = np.std(bt_l, axis=0, ddof=1)
+            ci_lo_use = np.percentile(bt_l, lo_q, axis=0)
+            ci_hi_use = np.percentile(bt_l, hi_q, axis=0)
+        elif want_std:
+            vals_use = fit["std_all"]
+            se_use = np.std(bt_a, axis=0, ddof=1)
+            ci_lo_use = np.percentile(bt_a, lo_q, axis=0)
+            ci_hi_use = np.percentile(bt_a, hi_q, axis=0)
+        else:
+            vals_use = vals_arr
+            se_use = np.std(bt_v, axis=0, ddof=1).copy()
+            ci_lo_use = np.percentile(bt_v, lo_q, axis=0).copy()
+            ci_hi_use = np.percentile(bt_v, hi_q, axis=0).copy()
+            for idx_e, e in enumerate(spec.entries):
+                if e.free_idx < 0 and not e.is_derived_first:
+                    se_use[idx_e] = 0.0
+                    ci_lo_use[idx_e] = ci_hi_use[idx_e] = float(vals_arr[idx_e])
+    else:
+        if want_std and opts.standardized == "latentVariables":
+            vals_use = fit["std_lv"]
+            se_use = fit["std_lv_se"]
+        elif want_std:
+            vals_use = fit["std_all"]
+            se_use = fit["std_all_se"]
+        else:
+            vals_use = vals_arr
+            se_use = fit["se"]
+        ci_lo_use = vals_use - z_crit * se_use
+        ci_hi_use = vals_use + z_crit * se_use
 
     latent_disp = [*fac_titles, "Second-Order"] if spec.has_so else list(fac_titles)
     boot_fns = (
         [
             jasp.Footnote(
                 id="fn1",
-                text=f"Not all bootstrap samples were successful: CI based on {fit['n_boot_ok']} samples.",
+                text=f"Not all bootstrap samples were successful: CI based on {n_boot_ok} samples.",
             )
         ]
-        if (opts.se_type == "bootstrap" and fit["n_boot_ok"] > 0 and fit["n_boot_ok"] < opts.bootstrap_samples)
+        if (opts.se_type == "bootstrap" and n_boot_ok > 0 and n_boot_ok < opts.bootstrap_samples)
         else []
     )
     est_col_title = "Std. estimate" if want_std else "Estimate"

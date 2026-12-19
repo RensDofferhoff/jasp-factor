@@ -15,6 +15,7 @@ from ._common import (
     coerce_float,
     coerce_single_str,
     coerce_str_list,
+    compute_poly_cor,
     cov_to_cor,
     emit_bartlett_table,
     emit_kmo_table,
@@ -30,7 +31,6 @@ from ._common import (
     step_kmo,
     step_mardia,
     step_parallel_analysis,
-    step_poly_cor,
 )
 from ._plots import build_path_diagram, build_scree_plot
 from ._rotations import rotate_loadings
@@ -157,16 +157,11 @@ def _sort_loadings_order(L: np.ndarray, limit: float, mode: str) -> list[int]:
 
 
 @jasp.step(cache="auto")
-def _step_pca_fit(
+def _step_pca_extract(
     mat_input: np.ndarray,
-    X_raw: np.ndarray | None,
     n_comp: int,
-    rotate: str,
-    use_cov: bool,
-    n_obs: int,
-    want_scores: bool,
 ) -> dict[str, Any]:
-    """Fit PCA + rotation + residual matrix + goodness-of-fit + optional regression scores."""
+    """PCA eigendecomposition step (decoupled from rotation & component scores)."""
     M = 0.5 * (mat_input + mat_input.T)
     p = M.shape[0]
     k = min(max(1, int(n_comp)), p)
@@ -178,6 +173,40 @@ def _step_pca_fit(
 
     pos_evals = np.maximum(evals[:k], 0.0)
     A = evecs[:, :k] * np.sqrt(pos_evals)[None, :]
+
+    tot_var = float(np.sum(np.maximum(evals, 0.0)))
+    if tot_var <= 0.0:
+        tot_var = float(p)
+    unrot_eig = evals[:k]
+    prop_unrot = unrot_eig / tot_var
+    cum_unrot = np.cumsum(prop_unrot)
+
+    return {
+        "M": M,
+        "A": A,
+        "evals_all": evals,
+        "tot_var": tot_var,
+        "unrot_eig": unrot_eig,
+        "prop_unrot": prop_unrot,
+        "cum_unrot": cum_unrot,
+        "k": k,
+        "p": p,
+    }
+
+
+@jasp.step(cache="auto")
+def _step_pca_rotate(
+    ext: dict[str, Any],
+    rotate: str,
+    use_cov: bool,
+    n_obs: int,
+) -> dict[str, Any]:
+    """PCA rotation + residual matrix + goodness-of-fit step (reuses extraction via STEP_REF)."""
+    M = ext["M"]
+    A = ext["A"]
+    tot_var = float(ext["tot_var"])
+    k = int(ext["k"])
+    p = int(ext["p"])
 
     rot = rotate_loadings(A, rotate, sort_by="pattern")
     L_pat = rot.loadings
@@ -216,42 +245,9 @@ def _step_pca_fit(
         if dof > 0:
             pval = float(stats.chi2.sf(chisq, dof))
 
-    # Variance accounted
-    tot_var = float(np.sum(np.maximum(evals, 0.0)))
-    if tot_var <= 0.0:
-        tot_var = float(p)
-    unrot_eig = evals[:k]
-    prop_unrot = unrot_eig / tot_var
-    cum_unrot = np.cumsum(prop_unrot)
-
     ss_rot = rot.ss_loadings
     prop_rot = ss_rot / tot_var
     cum_rot = np.cumsum(prop_rot)
-
-    scores: np.ndarray | None = None
-    if want_scores and X_raw is not None and X_raw.shape[0] > 0:
-        row_any = np.any(np.isfinite(X_raw), axis=1)
-        if np.any(row_any):
-            means = np.nanmean(X_raw, axis=0, keepdims=True)
-            means = np.where(np.isfinite(means), means, 0.0)
-            Xc = X_raw - means
-            if not use_cov:
-                sds = np.nanstd(X_raw, axis=0, ddof=1, keepdims=True)
-                sds = np.where(np.isfinite(sds) & (sds > 1e-12), sds, 1.0)
-                Xc = Xc / sds
-            col_meds = np.nanmedian(Xc, axis=0)
-            col_meds = np.where(np.isfinite(col_meds), col_meds, 0.0)
-            miss = ~np.isfinite(Xc)
-            if np.any(miss):
-                Xc = Xc.copy()
-                r_m, c_m = np.where(miss)
-                Xc[r_m, c_m] = col_meds[c_m]
-            try:
-                W = np.linalg.solve(nearest_pd(M, corr=not use_cov, eps=1e-8), L_str)
-            except np.linalg.LinAlgError:
-                W = np.linalg.pinv(M) @ L_str
-            scores = Xc @ W
-            scores[~row_any, :] = np.nan
 
     return {
         "comp_names": comp_names,
@@ -261,18 +257,51 @@ def _step_pca_fit(
         "phi": Phi,
         "uniquenesses": uniquenesses,
         "residual": residual,
-        "evals_all": evals,
-        "unrot_eig": unrot_eig,
-        "prop_unrot": prop_unrot,
-        "cum_unrot": cum_unrot,
+        "evals_all": ext["evals_all"],
+        "unrot_eig": ext["unrot_eig"],
+        "prop_unrot": ext["prop_unrot"],
+        "cum_unrot": ext["cum_unrot"],
         "ss_rot": ss_rot,
         "prop_rot": prop_rot,
         "cum_rot": cum_rot,
         "dof": dof,
         "chisq": chisq,
         "pval": pval,
-        "scores": scores,
     }
+
+
+def _compute_pca_scores(
+    X_raw: np.ndarray,
+    M: np.ndarray,
+    L_str: np.ndarray,
+    use_cov: bool,
+) -> np.ndarray | None:
+    if X_raw.shape[0] == 0:
+        return None
+    row_any = np.any(np.isfinite(X_raw), axis=1)
+    if not np.any(row_any):
+        return None
+    means = np.nanmean(X_raw, axis=0, keepdims=True)
+    means = np.where(np.isfinite(means), means, 0.0)
+    Xc = X_raw - means
+    if not use_cov:
+        sds = np.nanstd(X_raw, axis=0, ddof=1, keepdims=True)
+        sds = np.where(np.isfinite(sds) & (sds > 1e-12), sds, 1.0)
+        Xc = Xc / sds
+    col_meds = np.nanmedian(Xc, axis=0)
+    col_meds = np.where(np.isfinite(col_meds), col_meds, 0.0)
+    miss = ~np.isfinite(Xc)
+    if np.any(miss):
+        Xc = Xc.copy()
+        r_m, c_m = np.where(miss)
+        Xc[r_m, c_m] = col_meds[c_m]
+    try:
+        W = np.linalg.solve(nearest_pd(M, corr=not use_cov, eps=1e-8), L_str)
+    except np.linalg.LinAlgError:
+        W = np.linalg.pinv(M) @ L_str
+    scores = Xc @ W
+    scores[~row_any, :] = np.nan
+    return scores
 
 
 @jasp.analysis(
@@ -317,7 +346,7 @@ def principalComponentAnalysis(
 
     if use_poly:
         assert prep.X is not None
-        cor_mat = step_poly_cor(prep.X, prep.var_types, tuple(prep.amap.display))
+        cor_mat = compute_poly_cor(prep.X, prep.var_types, tuple(prep.amap.display))
         decomp_mat = cor_mat
     elif opts.data_type == "varianceCovariance":
         assert prep.cov_mat is not None
@@ -369,15 +398,14 @@ def principalComponentAnalysis(
         else opts.rotation_method_oblique
     )
 
-    fit = _step_pca_fit(
-        decomp_mat,
-        prep.X if opts.data_type == "raw" else None,
-        n_comp,
-        rotate,
-        use_cov,
-        prep.n_obs,
-        opts.score_saved_to_data,
+    ext = _step_pca_extract(decomp_mat, n_comp)
+    fit_rot = _step_pca_rotate(ext, rotate, use_cov, prep.n_obs)
+    scores_arr = (
+        _compute_pca_scores(prep.X, ext["M"], fit_rot["structure"], use_cov)
+        if (opts.score_saved_to_data and opts.data_type == "raw" and prep.X is not None)
+        else None
     )
+    fit = {**fit_rot, "scores": scores_arr}
 
     comp_names: list[str] = list(fit["comp_names"])
     comp_char_names: list[str] = list(fit["comp_char_names"])

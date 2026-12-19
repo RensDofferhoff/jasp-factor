@@ -463,21 +463,19 @@ def _compute_gof_stats(
     return gsq, chisq, df
 
 
-@jasp.step(cache="auto")
-def _step_lca_fit_k(
+def _lca_fit_k_impl(
     Y: np.ndarray,
     C_list: tuple[int, ...],
     X_cov: np.ndarray | None,
     k: int,
     max_iter: int,
     nrep: int,
-    set_seed: bool,
-    seed: int,
+    seed: int | None,
 ) -> dict[str, Any]:
     """Fit K-class LCA model via multi-start log-sum-exp EM."""
     N, J = Y.shape
     c_l = list(C_list)
-    rng = np.random.default_rng(int(seed) if set_seed else None)
+    rng = np.random.default_rng(None if seed is None else int(seed))
 
     eff_reps = 1 if k == 1 else max(1, int(nrep))
     best_ll = -math.inf
@@ -574,6 +572,19 @@ def _step_lca_fit_k(
         "post": post,
         "predclass": predclass,
     }
+
+
+@jasp.step(cache="always")
+def _step_lca_fit_k(
+    Y: np.ndarray,
+    C_list: tuple[int, ...],
+    X_cov: np.ndarray | None,
+    k: int,
+    max_iter: int,
+    nrep: int,
+    seed: int,
+) -> dict[str, Any]:
+    return _lca_fit_k_impl(Y, C_list, X_cov, k, max_iter, nrep, seed=int(seed))
 
 
 def _emit_lca_model_outputs(
@@ -772,16 +783,26 @@ def latentClassAnalysis(
     fits: list[dict[str, Any]] = []
     for k in range(1, K + 1):
         jasp.check_cancelled()
-        fk = _step_lca_fit_k(
-            Y_fit,
-            C_list,
-            X_cov_fit,
-            k,
-            opts.max_iterations,
-            opts.number_of_random_starts,
-            opts.set_seed,
-            opts.seed,
-        )
+        if opts.set_seed:
+            fk = _step_lca_fit_k(
+                Y_fit,
+                C_list,
+                X_cov_fit,
+                k,
+                opts.max_iterations,
+                opts.number_of_random_starts,
+                int(opts.seed),
+            )
+        else:
+            fk = _lca_fit_k_impl(
+                Y_fit,
+                C_list,
+                X_cov_fit,
+                k,
+                opts.max_iterations,
+                opts.number_of_random_starts,
+                seed=None,
+            )
         fits.append(fk)
 
     # 1. Model Fit comparison table

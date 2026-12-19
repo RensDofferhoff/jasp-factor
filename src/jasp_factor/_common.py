@@ -452,13 +452,21 @@ def _polyserial_pair(x_cont: np.ndarray, y_ord: np.ndarray) -> float:
     return max(-1.0, min(1.0, rps))
 
 
+class PolyCorError(ValueError):
+    """Structured polychoric/tetrachoric failure carrying failing column indices instead of UI labels."""
+
+    def __init__(self, detail: str, missing_cat_indices: tuple[int, ...] = ()) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.missing_cat_indices = missing_cat_indices
+
+
 @jasp.step(cache="auto")
 def step_poly_cor(
     X: np.ndarray,
     var_types: tuple[str, ...],
-    disp_names: tuple[str, ...],
 ) -> np.ndarray:
-    """Compute mixed/polychoric/tetrachoric correlation matrix (`psych::mixedCor`)."""
+    """Compute mixed/polychoric/tetrachoric correlation matrix (`psych::mixedCor`, UI-label-free)."""
     p = X.shape[1]
     R = np.eye(p, dtype=np.float64)
     try:
@@ -495,22 +503,36 @@ def step_poly_cor(
                 R[i, j] = R[j, i] = max(-1.0, min(1.0, rho))
     except Exception as exc:
         ord_idx = [idx for idx, t in enumerate(var_types) if t in ("ordinal", "nominal")]
+        missing_idx: tuple[int, ...] = ()
         if ord_idx:
             n_lvls = [len(np.unique(X[np.isfinite(X[:, idx]), idx])) for idx in ord_idx]
             max_l = max(n_lvls)
-            missing_cats = [disp_names[idx] for idx, nl in zip(ord_idx, n_lvls) if nl < max_l]
-            if missing_cats:
-                raise ValueError(
-                    "Unfortunately, the estimation of the polychoric/tetrachoric correlation "
-                    f"matrix failed. This might be due to variable(s) {', '.join(missing_cats)} "
-                    f"not having the full range of response categories. ({exc})"
-                ) from exc
-        raise ValueError(
-            "Unfortunately, the estimation of the polychoric/tetrachoric correlation "
-            f"matrix failed. This is likely due to a small sample size. ({exc})"
-        ) from exc
+            missing_idx = tuple(idx for idx, nl in zip(ord_idx, n_lvls) if nl < max_l)
+        raise PolyCorError(str(exc), missing_cat_indices=missing_idx) from exc
 
     return nearest_pd(R, corr=True, eps=1e-6)
+
+
+def compute_poly_cor(
+    X: np.ndarray,
+    var_types: tuple[str, ...],
+    disp_names: Sequence[str],
+) -> np.ndarray:
+    """Call UI-label-free `step_poly_cor` and format display names only on error."""
+    try:
+        return step_poly_cor(X, var_types)
+    except PolyCorError as exc:
+        if exc.missing_cat_indices:
+            missing_cats = [disp_names[idx] for idx in exc.missing_cat_indices]
+            raise ValueError(
+                "Unfortunately, the estimation of the polychoric/tetrachoric correlation "
+                f"matrix failed. This might be due to variable(s) {', '.join(missing_cats)} "
+                f"not having the full range of response categories. ({exc.detail})"
+            ) from exc
+        raise ValueError(
+            "Unfortunately, the estimation of the polychoric/tetrachoric correlation "
+            f"matrix failed. This is likely due to a small sample size. ({exc.detail})"
+        ) from exc
 
 
 # ── PCA / EFA / NoF Shared Data Preparation ────────────────────────────────
@@ -969,15 +991,13 @@ def fa_one_factor_eigenvalues(R: np.ndarray) -> np.ndarray:
     return np.linalg.eigvalsh(R_red)[::-1]
 
 
-@jasp.step(cache="auto")
-def step_parallel_analysis(
+def _parallel_analysis_impl(
     R: np.ndarray,
     n_obs: int,
     *,
     fa_method: str = "pc",
     n_iter: int = 20,
-    set_seed: bool = False,
-    seed: int = 1,
+    seed: int | None = None,
 ) -> dict[str, Any]:
     """Compute real & simulated eigenvalues for Horn's Parallel Analysis (PC or FA)."""
     R_clean = nearest_pd(np.asarray(R, dtype=np.float64), corr=True, eps=1e-8)
@@ -986,7 +1006,7 @@ def step_parallel_analysis(
     pc_vals = np.linalg.eigvalsh(R_clean)[::-1]
     fa_vals = fa_one_factor_eigenvalues(R_clean) if fa_method != "pc" else None
 
-    rng = np.random.default_rng(int(seed) if set_seed else None)
+    rng = np.random.default_rng(None if seed is None else int(seed))
     sims = np.empty((n_iter, p), dtype=np.float64)
     for it in range(n_iter):
         jasp.check_cancelled()
@@ -1011,6 +1031,51 @@ def step_parallel_analysis(
             "percentile95": thr_p95.tolist(),
         },
     }
+
+
+@jasp.step(cache="always")
+def _step_parallel_analysis_cached(
+    R: np.ndarray,
+    n_obs: int,
+    *,
+    fa_method: str = "pc",
+    n_iter: int = 20,
+    seed: int = 1,
+) -> dict[str, Any]:
+    return _parallel_analysis_impl(
+        R,
+        n_obs,
+        fa_method=fa_method,
+        n_iter=n_iter,
+        seed=int(seed),
+    )
+
+
+def step_parallel_analysis(
+    R: np.ndarray,
+    n_obs: int,
+    *,
+    fa_method: str = "pc",
+    n_iter: int = 20,
+    set_seed: bool = False,
+    seed: int = 1,
+) -> dict[str, Any]:
+    """Dispatch seeded PA to CAS (`cache="always"`); bypass CAS when `set_seed=False`."""
+    if set_seed:
+        return _step_parallel_analysis_cached(
+            R,
+            n_obs,
+            fa_method=fa_method,
+            n_iter=n_iter,
+            seed=int(seed),
+        )
+    return _parallel_analysis_impl(
+        R,
+        n_obs,
+        fa_method=fa_method,
+        n_iter=n_iter,
+        seed=None,
+    )
 
 
 def pa_suggested_count(real_eig: Sequence[float], sim_thr: Sequence[float]) -> int:
