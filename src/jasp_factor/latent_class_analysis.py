@@ -18,6 +18,7 @@ from ._common import (
     coerce_str_list,
     emit_scores_output_columns,
     make_alias_map,
+    safe_std,
     series_to_numeric_array,
     unwrap_qml,
 )
@@ -774,8 +775,8 @@ def latentClassAnalysis(
     if X_cov_all is not None:
         X_c = X_cov_all[eff_mask]
         means = np.mean(X_c, axis=0, keepdims=True)
-        sds = np.std(X_c, axis=0, ddof=1, keepdims=True)
-        sds[sds <= 1e-12] = 1.0
+        sds = np.array([[safe_std(X_c[:, j], ddof=1) for j in range(X_c.shape[1])]], dtype=np.float64)
+        sds = np.where(np.isfinite(sds) & (sds > 0.0), sds, 1.0)
         X_std = (X_c - means) / sds
         X_cov_fit = np.column_stack((np.ones(len(X_c), dtype=np.float64), X_std))
 

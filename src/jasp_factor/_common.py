@@ -242,6 +242,38 @@ def nearest_pd(mat: np.ndarray, *, corr: bool = True, eps: float = 1e-8) -> np.n
     return A_pd
 
 
+def safe_std(arr: np.ndarray, *, ddof: int = 1) -> float:
+    """Scale-invariant standard deviation avoiding overflow on 1e200 and underflow on 1e-200."""
+    a = np.asarray(arr, dtype=np.float64)
+    n = len(a)
+    if n <= ddof or not bool(np.all(np.isfinite(a))):
+        return float("nan")
+    if bool(np.all(a == a[0])):
+        return 0.0
+    mu = float(np.mean(a))
+    if not math.isfinite(mu):
+        s_abs = float(np.max(np.abs(a)))
+        if s_abs == 0.0 or not math.isfinite(s_abs):
+            return float("nan")
+        mu = float(np.mean(a / s_abs)) * s_abs
+    d = a - mu
+    sc = float(np.max(np.abs(d)))
+    if sc == 0.0:
+        return 0.0
+    if not math.isfinite(sc):
+        return float("nan")
+    ds = d / sc
+    return float(sc * math.sqrt(float(np.dot(ds, ds)) / float(n - ddof)))
+
+
+def safe_var(arr: np.ndarray, *, ddof: int = 1) -> float:
+    sd = safe_std(arr, ddof=ddof)
+    if not math.isfinite(sd):
+        return float("nan")
+    with np.errstate(over="ignore"):
+        return float(np.float64(sd) ** 2)
+
+
 def pairwise_cov_cor(
     X: np.ndarray, *, corr: bool = True
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -277,7 +309,7 @@ def pairwise_cov_cor(
         counts[i, i] = int(np.sum(valid_i))
         if counts[i, i] >= 2:
             xi = X[valid_i, i]
-            mat[i, i] = 1.0 if corr else float(np.var(xi, ddof=1))
+            mat[i, i] = 1.0 if corr else safe_var(xi, ddof=1)
         for j in range(i + 1, p):
             both = valid_i & finite[:, j]
             m = int(np.sum(both))
@@ -408,8 +440,8 @@ def _polyserial_pair(x_cont: np.ndarray, y_ord: np.ndarray) -> float:
     n_cases = int(len(y_ord))
     if len(yv_all) < 3 or n_cases < 2:
         raise ValueError("Insufficient observations for polyserial correlation.")
-    sd_y = float(np.std(yv_all, ddof=1))
-    if sd_y <= 0.0:
+    sd_y = safe_std(yv_all, ddof=1)
+    if not math.isfinite(sd_y) or sd_y <= 0.0:
         raise ValueError("Ordinal variable has zero variance.")
 
     uy, counts = np.unique(yv_all, return_counts=True)
@@ -648,7 +680,8 @@ def prepare_pca_efa_data(
             raise ValueError(
                 f"Data not valid: too many missing values in variable '{amap.display[j]}'."
             )
-        if float(np.std(valid, ddof=1)) == 0.0:
+        sd_col = safe_std(valid, ddof=1)
+        if not math.isfinite(sd_col) or sd_col == 0.0:
             raise ValueError(
                 f"Data not valid: variable '{amap.display[j]}' has zero variance."
             )
@@ -658,7 +691,7 @@ def prepare_pca_efa_data(
     for r_i in range(n):
         row_v = X[r_i, :]
         fv = row_v[np.isfinite(row_v)]
-        if len(fv) >= 2 and float(np.std(fv, ddof=1)) > 0.0:
+        if len(fv) >= 2 and safe_std(fv, ddof=1) > 0.0:
             row_has_nonconst = True
             break
     if not row_has_nonconst:
@@ -753,12 +786,17 @@ def step_mardia(X_all: np.ndarray) -> dict[str, Any]:
     if n <= k + 1:
         raise ValueError("Not enough complete cases for Mardia's test.")
     Xc = X - np.mean(X, axis=0, keepdims=True)
-    S = (Xc.T @ Xc) / float(n - 1)
+    # Mardia's multivariate skewness and kurtosis are strictly affine-invariant;
+    # scale columns to O(1) so extreme scales (1e200 / 1e-200) never overflow or underflow.
+    col_sc = np.max(np.abs(Xc), axis=0, keepdims=True)
+    col_sc = np.where((col_sc > 0.0) & np.isfinite(col_sc), col_sc, 1.0)
+    Xcs = Xc / col_sc
+    S = (Xcs.T @ Xcs) / float(n - 1)
     try:
         S_inv = np.linalg.inv(S)
     except np.linalg.LinAlgError:
         S_inv = np.linalg.pinv(S)
-    D = Xc @ S_inv @ Xc.T
+    D = Xcs @ S_inv @ Xcs.T
     b1p = float(np.sum(D * D * D) / (n * n))
     b2p = float(np.mean(np.diag(D) ** 2))
     df_skew = int((k * (k + 1) * (k + 2)) // 6)

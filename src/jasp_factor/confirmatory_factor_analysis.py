@@ -1986,6 +1986,33 @@ def _step_cfa_fit(
     init_ths_all: list[tuple[np.ndarray, ...]] = []
     nths_final: tuple[int, ...] = (0,) * p
 
+    # Detect extreme or heterogeneous manifest scales on raw continuous data and rescale to O(1)
+    # during optimization, then transform parameter estimates, SEs, covariances, and log-likelihood back.
+    # No-op on normal-scale datasets (max <= 1e30, min >= 1e-30, ratio <= 1e6).
+    d_scale = np.ones(p, dtype=np.float64)
+    did_rescale = False
+    if data_type == "raw" and not has_ordinal:
+        all_X_rows = [np.asarray(Xg, dtype=np.float64) for Xg in group_Xs if Xg is not None and len(Xg) > 0]
+        if all_X_rows:
+            X_stack = np.vstack(all_X_rows)
+            col_scales = np.ones(p, dtype=np.float64)
+            for j in range(p):
+                vj = X_stack[:, j]
+                vj = vj[np.isfinite(vj)]
+                if len(vj) >= 2:
+                    dj = vj - float(np.mean(vj))
+                    sc_j = float(np.max(np.abs(dj)))
+                    if math.isfinite(sc_j) and sc_j > 0.0:
+                        col_scales[j] = sc_j
+            max_sc = float(np.max(col_scales))
+            min_sc = float(np.min(col_scales))
+            if max_sc > 1e30 or min_sc < 1e-30 or (min_sc > 0.0 and max_sc / min_sc > 1e6):
+                if model_id == "effectsCoding":
+                    d_scale = np.full(p, max_sc, dtype=np.float64)
+                else:
+                    d_scale = col_scales
+                did_rescale = True
+
     for g in range(n_groups):
         if data_type == "varianceCovariance":
             S_g = np.asarray(group_covs[g], dtype=np.float64)
@@ -2007,6 +2034,8 @@ def _step_cfa_fit(
             continue
 
         X_g = np.asarray(group_Xs[g], dtype=np.float64)
+        if did_rescale:
+            X_g = X_g / d_scale[None, :]
         has_na = not np.all(np.isfinite(X_g))
 
         if has_ordinal:
@@ -3473,6 +3502,65 @@ def _step_cfa_fit(
                 sc[row_i] = W_o @ (X_fs_src[row_i, obs_r] - mu_ref[obs_r]) + alphas[g]
         scores_by_group.append(sc)
 
+    obs_cors_out = [cov_to_cor(gd.S) for gd in grp_data]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z_vals_raw = np.where(entry_se > 1e-8, vals_hat / entry_se, np.nan)
+    se_pos_mask = entry_se > 1e-8
+
+    if did_rescale:
+        # Unscale manifest-space & latent-space quantities back to original data units.
+        f_scale = np.ones(spec.M, dtype=np.float64)
+        if model_id == "markerVariable":
+            for f_i, inds in enumerate(factor_ind_idx):
+                if inds:
+                    f_scale[f_i] = d_scale[inds[0]]
+            if spec.has_so and so_indices:
+                f_scale[spec.m1] = f_scale[so_indices[0]]
+        elif model_id == "effectsCoding":
+            f_scale[:] = float(d_scale[0])
+
+        entry_mult = np.ones(len(spec.entries), dtype=np.float64)
+        with np.errstate(over="ignore", invalid="ignore"):
+            for e_i, ent in enumerate(spec.entries):
+                if ent.kind == "loading":
+                    entry_mult[e_i] = d_scale[ent.rhs_idx] / f_scale[ent.lhs_idx]
+                elif ent.kind == "so_loading":
+                    entry_mult[e_i] = f_scale[ent.rhs_idx] / f_scale[ent.lhs_idx]
+                elif ent.kind in ("lv_var", "lv_cov"):
+                    entry_mult[e_i] = float(np.float64(f_scale[ent.lhs_idx]) * np.float64(f_scale[ent.rhs_idx]))
+                elif ent.kind in ("ov_var", "ov_cov"):
+                    entry_mult[e_i] = float(np.float64(d_scale[ent.lhs_idx]) * np.float64(d_scale[ent.rhs_idx]))
+                elif ent.kind == "ov_int":
+                    entry_mult[e_i] = d_scale[ent.lhs_idx]
+                elif ent.kind == "lv_int":
+                    entry_mult[e_i] = f_scale[ent.lhs_idx]
+            vals_hat = np.where(vals_hat == 0.0, 0.0, vals_hat * entry_mult)
+            entry_se = np.where(entry_se == 0.0, 0.0, entry_se * np.abs(entry_mult))
+
+            D_outer = np.outer(d_scale, d_scale)
+            F_outer = np.outer(f_scale, f_scale)
+            Sigmas = [np.where(S_m == 0.0, 0.0, S_m * D_outer) for S_m in Sigmas]
+            implied_covs = [np.where(C_m == 0.0, 0.0, C_m * D_outer) for C_m in implied_covs]
+            resid_covs = [np.where(R_m == 0.0, 0.0, R_m * D_outer) for R_m in resid_covs]
+            Thetas = [np.where(T_m == 0.0, 0.0, T_m * D_outer) for T_m in Thetas]
+            Psi_tots = [np.where(P_m == 0.0, 0.0, P_m * F_outer) for P_m in Psi_tots]
+            L1s = [(L_m * d_scale[:, None]) / f_scale[: spec.m1][None, :] for L_m in L1s]
+            mus = [m_v * d_scale for m_v in mus]
+            alphas = [a_v * f_scale for a_v in alphas]
+            scores_by_group = [sc_g * f_scale[None, :] for sc_g in scores_by_group]
+            obs_covs_out = [np.where(gd.S == 0.0, 0.0, gd.S * D_outer) for gd in grp_data]
+        log_det_d = float(np.sum(np.log(d_scale)))
+        if logl is not None and math.isfinite(logl):
+            logl = float(logl - float(N_total) * log_det_d)
+        if aic is not None and math.isfinite(aic):
+            aic = float(aic + 2.0 * float(N_total) * log_det_d)
+        if bic is not None and math.isfinite(bic):
+            bic = float(bic + 2.0 * float(N_total) * log_det_d)
+        if bic2 is not None and math.isfinite(bic2):
+            bic2 = float(bic2 + 2.0 * float(N_total) * log_det_d)
+    else:
+        obs_covs_out = [gd.S for gd in grp_data]
+
     return {
         "spec": spec,
         "eff_na": eff_na,
@@ -3485,6 +3573,9 @@ def _step_cfa_fit(
         "n_total": N_total,
         "vals": vals_hat,
         "se": entry_se,
+        "z_vals_raw": z_vals_raw,
+        "se_pos_mask": se_pos_mask,
+        "obs_cors": obs_cors_out,
         "std_lv": std_lv,
         "std_lv_se": std_lv_se,
         "std_all": std_all,
@@ -3532,7 +3623,7 @@ def _step_cfa_fit(
         "bic2": bic2,
         "r2": r2_per_group,
         "Sigmas": Sigmas,
-        "obs_covs": [gd.S for gd in grp_data],
+        "obs_covs": obs_covs_out,
         "implied_covs": implied_covs,
         "resid_covs": resid_covs,
         "resid_cors": resid_cors,
@@ -4040,7 +4131,7 @@ def confirmatoryFactorAnalysis(
                         )
                     )
                 kmo_vecs = [
-                    step_kmo(cov_to_cor(fit["obs_covs"][gi]))
+                    step_kmo(fit["obs_cors"][gi])
                     for gi in range(len(group_labels))
                 ]
                 kmo_rows = []
@@ -4064,7 +4155,7 @@ def confirmatoryFactorAnalysis(
                 b_row = {}
                 for gi, gl in enumerate(group_labels):
                     br = step_bartlett(
-                        cov_to_cor(fit["obs_covs"][gi]), fit["n_obs_list"][gi]
+                        fit["obs_cors"][gi], fit["n_obs_list"][gi]
                     )
                     b_cols.extend(
                         [
@@ -4092,7 +4183,7 @@ def confirmatoryFactorAnalysis(
                     rows=[b_row],
                 )
         else:
-            obs_cor = cov_to_cor(fit["obs_covs"][0])
+            obs_cor = fit["obs_cors"][0]
             if opts.kaiser_meyer_olkin_test:
                 kr = step_kmo(obs_cor)
                 emit_kmo_table(report, kr, amap.display, overall_label="Overall", overall_last=True)
@@ -4171,8 +4262,9 @@ def confirmatoryFactorAnalysis(
         else:
             vals_use = vals_arr
             se_use = fit["se"]
-        ci_lo_use = vals_use - z_crit * se_use
-        ci_hi_use = vals_use + z_crit * se_use
+        with np.errstate(invalid="ignore"):
+            ci_lo_use = vals_use - z_crit * se_use
+            ci_hi_use = vals_use + z_crit * se_use
 
     latent_disp = [*fac_titles, "Second-Order"] if spec.has_so else list(fac_titles)
     boot_fns = (
@@ -4233,11 +4325,19 @@ def confirmatoryFactorAnalysis(
                 continue
             est = float(vals_use[idx])
             se = float(se_use[idx])
-            if se > 1e-8 and (e.free_idx >= 0 or e.is_derived_first or want_std):
-                z_val: float | None = est / se
-                p_val: float | None = float(2.0 * stats.norm.sf(abs(z_val)))
-                ci_lo = float(ci_lo_use[idx])
-                ci_hi = float(ci_hi_use[idx])
+            raw_pos = (
+                bool(fit["se_pos_mask"][idx])
+                if (not want_std and opts.se_type != "bootstrap" and "se_pos_mask" in fit)
+                else (se > 1e-8)
+            )
+            if raw_pos and (e.free_idx >= 0 or e.is_derived_first or want_std):
+                if (not want_std and opts.se_type != "bootstrap" and "z_vals_raw" in fit and math.isfinite(float(fit["z_vals_raw"][idx]))):
+                    z_val: float | None = float(fit["z_vals_raw"][idx])
+                else:
+                    z_val = est / se if (math.isfinite(est) and math.isfinite(se) and se > 0.0) else float("nan")
+                p_val: float | None = float(2.0 * stats.norm.sf(abs(z_val))) if (z_val is not None and math.isfinite(z_val)) else float("nan")
+                ci_lo = float(ci_lo_use[idx]) if math.isfinite(float(ci_lo_use[idx])) else (est if math.isinf(est) else float("nan"))
+                ci_hi = float(ci_hi_use[idx]) if math.isfinite(float(ci_hi_use[idx])) else (est if math.isinf(est) else float("nan"))
             else:
                 se = 0.0
                 z_val = None
