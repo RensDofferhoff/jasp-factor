@@ -11,6 +11,15 @@ import polars as pl
 from scipy import optimize, stats
 
 import jasp
+from jasp_stats import (
+    cov2cor as _js_cov2cor,
+    mardia_test as _js_mardia_test,
+    safe_corrcoef_matrix,
+    safe_corrcoef_pair,
+    safe_cov_pair,
+    safe_std,
+    safe_var,
+)
 
 VarMeasureType = Literal["scale", "ordinal", "nominal"]
 
@@ -92,50 +101,31 @@ def resolve_var_types(
 def series_to_numeric_array(series: pl.Series) -> np.ndarray:
     """Convert a Polars Series (numeric, boolean, categorical/enum, or numeric-string) to float64 with NaN for nulls."""
     dt = series.dtype
-    if dt.is_float() or dt.is_integer():
-        arr = series.cast(pl.Float64, strict=False).to_numpy()
-        return np.asarray(arr, dtype=np.float64)
-    if dt == pl.Boolean:
-        vals = [np.nan if v is None else (1.0 if v else 0.0) for v in series.to_list()]
-        return np.asarray(vals, dtype=np.float64)
+    if dt.is_numeric() or dt == pl.Boolean or isinstance(dt, pl.Decimal):
+        return np.asarray(
+            jasp.series_to_numeric(series).fill_null(np.nan).to_numpy(),
+            dtype=np.float64,
+        )
 
-    raw_list = series.cast(pl.String, strict=False).to_list()
-    out = np.full(len(raw_list), np.nan, dtype=np.float64)
-    non_miss_idx: list[int] = []
-    non_miss_str: list[str] = []
-    all_numeric = True
-    parsed_nums: list[float] = []
+    # Try direct numeric string conversion via jasp.series_to_numeric first
+    str_s = series.cast(pl.String, strict=False).str.strip_chars()
+    non_empty = (str_s.is_not_null()) & (str_s != "")
+    n_non_empty = int(non_empty.sum())
+    if n_non_empty == 0:
+        return np.full(series.len(), np.nan, dtype=np.float64)
 
-    for i, val in enumerate(raw_list):
-        if val is None:
-            continue
-        s = str(val).strip()
-        if not s:
-            continue
-        non_miss_idx.append(i)
-        non_miss_str.append(s)
-        if all_numeric:
-            try:
-                parsed_nums.append(float(s))
-            except ValueError:
-                all_numeric = False
+    parsed = jasp.series_to_numeric(series)
+    if int(parsed.is_not_null().sum()) == n_non_empty:
+        return np.asarray(parsed.fill_null(np.nan).to_numpy(), dtype=np.float64)
 
-    if not non_miss_idx:
-        return out
-
-    if all_numeric:
-        for i, fv in zip(non_miss_idx, parsed_nums):
-            out[i] = fv
-        return out
-
-    if isinstance(dt, pl.Enum):
-        cats = [str(c) for c in dt.categories.to_list()]
-        lvls = cats
-    else:
-        lvls = sorted(set(non_miss_str))
+    # Fall back to 1-based ordinal/factor codes preserving Enum category order
+    lvls = jasp.factor_levels(series, observed_only=False)
     code_map = {lv: float(idx + 1) for idx, lv in enumerate(lvls)}
-    for i, s in zip(non_miss_idx, non_miss_str):
-        out[i] = code_map[s]
+    raw_list = str_s.to_list()
+    out = np.full(len(raw_list), np.nan, dtype=np.float64)
+    for i, s in enumerate(raw_list):
+        if s is not None and s in code_map:
+            out[i] = code_map[s]
     return out
 
 
@@ -162,38 +152,6 @@ def nearest_pd(mat: np.ndarray, *, corr: bool = True, eps: float = 1e-8) -> np.n
     return A_pd
 
 
-def safe_std(arr: np.ndarray, *, ddof: int = 1) -> float:
-    """Scale-invariant standard deviation avoiding overflow on 1e200 and underflow on 1e-200."""
-    a = np.asarray(arr, dtype=np.float64)
-    n = len(a)
-    if n <= ddof or not bool(np.all(np.isfinite(a))):
-        return float("nan")
-    if bool(np.all(a == a[0])):
-        return 0.0
-    mu = float(np.mean(a))
-    if not math.isfinite(mu):
-        s_abs = float(np.max(np.abs(a)))
-        if s_abs == 0.0 or not math.isfinite(s_abs):
-            return float("nan")
-        mu = float(np.mean(a / s_abs)) * s_abs
-    d = a - mu
-    sc = float(np.max(np.abs(d)))
-    if sc == 0.0:
-        return 0.0
-    if not math.isfinite(sc):
-        return float("nan")
-    ds = d / sc
-    return float(sc * math.sqrt(float(np.dot(ds, ds)) / float(n - ddof)))
-
-
-def safe_var(arr: np.ndarray, *, ddof: int = 1) -> float:
-    sd = safe_std(arr, ddof=ddof)
-    if not math.isfinite(sd):
-        return float("nan")
-    with np.errstate(over="ignore"):
-        return float(np.float64(sd) ** 2)
-
-
 def pairwise_cov_cor(
     X: np.ndarray, *, corr: bool = True
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -201,24 +159,14 @@ def pairwise_cov_cor(
     n, p = X.shape
     finite = np.isfinite(X)
     if np.all(finite):
-        Xc = X - np.mean(X, axis=0, keepdims=True)
         counts = np.full((p, p), n, dtype=np.int64)
         if not corr:
+            Xc = X - np.mean(X, axis=0, keepdims=True)
             cov = (Xc.T @ Xc) / max(n - 1, 1)
             cov = 0.5 * (cov + cov.T)
             return cov, counts
-        col_scale = np.max(np.abs(Xc), axis=0, keepdims=True)
-        col_scale = np.where(col_scale > 0.0, col_scale, 1.0)
-        Xc_s = Xc / col_scale
-        gram = Xc_s.T @ Xc_s
-        gram = 0.5 * (gram + gram.T)
-        d = np.diag(gram)
-        zero = d <= 0.0
-        sd = np.sqrt(np.where(zero, 1.0, d))
-        R = gram / np.outer(sd, sd)
-        if np.any(zero):
-            R[zero, :] = np.nan
-            R[:, zero] = np.nan
+        R = safe_corrcoef_matrix(X)
+        R = 0.5 * (R + R.T)
         np.fill_diagonal(R, 1.0)
         return np.clip(R, -1.0, 1.0), counts
 
@@ -238,37 +186,19 @@ def pairwise_cov_cor(
                 continue
             xi = X[both, i]
             xj = X[both, j]
-            xi_c = xi - np.mean(xi)
-            xj_c = xj - np.mean(xj)
-            if corr:
-                sx = float(np.max(np.abs(xi_c)))
-                sy = float(np.max(np.abs(xj_c)))
-                if sx <= 0.0 or sy <= 0.0:
-                    v = np.nan
-                else:
-                    xi_s = xi_c / sx
-                    xj_s = xj_c / sy
-                    denom = math.sqrt(float(np.dot(xi_s, xi_s))) * math.sqrt(float(np.dot(xj_s, xj_s)))
-                    v = (float(np.dot(xi_s, xj_s)) / denom) if denom > 0.0 else np.nan
-                if math.isfinite(v):
-                    v = max(-1.0, min(1.0, v))
-            else:
-                v = float(np.dot(xi_c, xj_c)) / max(m - 1, 1)
+            v = safe_corrcoef_pair(xi, xj) if corr else safe_cov_pair(xi, xj, ddof=1)
             mat[i, j] = mat[j, i] = v
     return mat, counts
 
 
 def cov_to_cor(S: np.ndarray) -> np.ndarray:
-    S = 0.5 * (S + S.T)
-    d = np.diag(S)
-    zero = d <= 0.0
-    sd = np.sqrt(np.where(zero, 1.0, d))
-    R = S / np.outer(sd, sd)
+    R = _js_cov2cor(0.5 * (S + S.T))
     R = 0.5 * (R + R.T)
-    if np.any(zero):
-        R[zero, :] = 0.0
-        R[:, zero] = 0.0
-    np.fill_diagonal(R, 1.0)
+    bad = ~np.isfinite(np.diag(R))
+    if np.any(bad):
+        R[bad, :] = 0.0
+        R[:, bad] = 0.0
+        np.fill_diagonal(R, 1.0)
     return np.clip(R, -1.0, 1.0)
 
 
@@ -388,18 +318,9 @@ def _polyserial_pair(x_cont: np.ndarray, y_ord: np.ndarray) -> float:
     mask = np.isfinite(x_cont) & y_fin
     if int(np.sum(mask)) < 3:
         raise ValueError("Insufficient pairwise observations for polyserial correlation.")
-    xv = x_cont[mask]
-    yv = y_ord[mask]
-    xc = xv - float(np.mean(xv))
-    yc = yv - float(np.mean(yv))
-    sx = float(np.max(np.abs(xc)))
-    sy = float(np.max(np.abs(yc)))
-    if sx <= 0.0 or sy <= 0.0:
+    rxy = safe_corrcoef_pair(x_cont[mask], y_ord[mask])
+    if not math.isfinite(rxy):
         raise ValueError("Continuous or ordinal variable has zero variance.")
-    xcs = xc / sx
-    ycs = yc / sy
-    denom = math.sqrt(float(np.dot(xcs, xcs))) * math.sqrt(float(np.dot(ycs, ycs)))
-    rxy = float(np.dot(xcs, ycs) / denom) if denom > 0.0 else 0.0
     rps = rxy * math.sqrt((n_cases - 1.0) / float(n_cases)) * (sd_y / stau)
     return max(-1.0, min(1.0, rps))
 
@@ -432,18 +353,9 @@ def step_poly_cor(
                     ok = np.all(np.isfinite(sub), axis=1)
                     if np.sum(ok) < 3:
                         raise ValueError("Insufficient pairwise complete observations.")
-                    xc = sub[ok, 0] - float(np.mean(sub[ok, 0]))
-                    yc = sub[ok, 1] - float(np.mean(sub[ok, 1]))
-                    sx = float(np.max(np.abs(xc)))
-                    sy = float(np.max(np.abs(yc)))
-                    if sx <= 0.0 or sy <= 0.0:
+                    rho = safe_corrcoef_pair(sub[ok, 0], sub[ok, 1])
+                    if not math.isfinite(rho):
                         raise ValueError("Zero variance in scale pair.")
-                    xcs = xc / sx
-                    ycs = yc / sy
-                    rho = float(
-                        np.dot(xcs, ycs)
-                        / (math.sqrt(float(np.dot(xcs, xcs))) * math.sqrt(float(np.dot(ycs, ycs))))
-                    )
                 elif ti == "scale" and tj in ("ordinal", "nominal"):
                     rho = _polyserial_pair(X[:, i], X[:, j])
                 elif ti in ("ordinal", "nominal") and tj == "scale":
@@ -699,26 +611,35 @@ def step_bartlett(R: np.ndarray, n_obs: int) -> dict[str, Any]:
 
 @jasp.step(cache="auto")
 def step_mardia(X_all: np.ndarray) -> dict[str, Any]:
-    """Mardia's multivariate skewness and kurtosis tests on complete cases (`psych::mardia`)."""
+    """Mardia's multivariate skewness and kurtosis tests on complete cases (`psych::mardia`).
+
+    Delegates affine-invariant Mahalanobis computation to `jasp_stats.mardia_test` (MLE `n`
+    divisor) and rescales by exact `((n - 1) / n)` powers to match `psych::mardia`'s unbiased
+    `(n - 1)` covariance divisor and 3-row output.
+    """
     mask = np.all(np.isfinite(X_all), axis=1)
     X = X_all[mask]
     n, k = X.shape
     if n <= k + 1:
         raise ValueError("Not enough complete cases for Mardia's test.")
-    Xc = X - np.mean(X, axis=0, keepdims=True)
-    # Mardia's multivariate skewness and kurtosis are strictly affine-invariant;
-    # scale columns to O(1) so extreme scales (1e200 / 1e-200) never overflow or underflow.
-    col_sc = np.max(np.abs(Xc), axis=0, keepdims=True)
-    col_sc = np.where((col_sc > 0.0) & np.isfinite(col_sc), col_sc, 1.0)
-    Xcs = Xc / col_sc
-    S = (Xcs.T @ Xcs) / float(n - 1)
-    try:
-        S_inv = np.linalg.inv(S)
-    except np.linalg.LinAlgError:
-        S_inv = np.linalg.pinv(S)
-    D = Xcs @ S_inv @ Xcs.T
-    b1p = float(np.sum(D * D * D) / (n * n))
-    b2p = float(np.mean(np.diag(D) ** 2))
+    if n >= 5 and k >= 2:
+        mvn = _js_mardia_test(X)
+        c = (n - 1.0) / float(n)
+        b1p = float(mvn["skew"]) * (c ** 3)
+        b2p = float(mvn["kurt"]) * (c ** 2)
+    else:
+        Xc = X - np.mean(X, axis=0, keepdims=True)
+        col_sc = np.max(np.abs(Xc), axis=0, keepdims=True)
+        col_sc = np.where((col_sc > 0.0) & np.isfinite(col_sc), col_sc, 1.0)
+        Xcs = Xc / col_sc
+        S = (Xcs.T @ Xcs) / float(n - 1)
+        try:
+            S_inv = np.linalg.inv(S)
+        except np.linalg.LinAlgError:
+            S_inv = np.linalg.pinv(S)
+        D = Xcs @ S_inv @ Xcs.T
+        b1p = float(np.sum(D * D * D) / (n * n))
+        b2p = float(np.mean(np.diag(D) ** 2))
     df_skew = int((k * (k + 1) * (k + 2)) // 6)
     skew = float(n * b1p / 6.0)
     k_corr = ((k + 1.0) * (n + 1.0) * (n + 3.0)) / (

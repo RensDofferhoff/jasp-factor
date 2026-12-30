@@ -87,40 +87,21 @@ class LatentClassAnalysisOptions(jasp.OptionsModel):
 def _encode_indicator_series(series: pl.Series) -> tuple[np.ndarray, list[str]]:
     """Encode indicator series into 0-based integer codes (-1 for missing) and ordered level labels."""
     dt = series.dtype
-    raw = series.to_list()
-
     if isinstance(dt, pl.Enum):
         lvls = [str(c) for c in dt.categories.to_list()]
         lvl_map = {lv: i for i, lv in enumerate(lvls)}
         codes = np.array(
-            [-1 if v is None else lvl_map.get(str(v), -1) for v in raw], dtype=np.int32
+            [-1 if v is None else lvl_map.get(str(v), -1) for v in series.to_list()],
+            dtype=np.int32,
         )
         return codes, lvls
 
-    # Collect non-missing string representations
-    non_miss: list[str] = []
-    str_vals: list[str | None] = []
-    for v in raw:
-        if v is None or (isinstance(v, float) and math.isnan(v)):
-            str_vals.append(None)
-        else:
-            s = str(v)
-            if s == "":
-                str_vals.append(None)
-            else:
-                str_vals.append(s)
-                non_miss.append(s)
-
-    uniq = set(non_miss)
     if dt.is_integer() or dt.is_float():
-        # Sort numerically if numeric column
+        raw = series.to_list()
         num_uniq = sorted(
             {float(v) for v in raw if v is not None and not (isinstance(v, float) and math.isnan(v))}
         )
-        lvls = [
-            str(int(x)) if x.is_integer() else str(x)
-            for x in num_uniq
-        ]
+        lvls = [jasp.format_level_value(x) for x in num_uniq]
         num_map = {x: i for i, x in enumerate(num_uniq)}
         codes = np.array(
             [
@@ -133,11 +114,10 @@ def _encode_indicator_series(series: pl.Series) -> tuple[np.ndarray, list[str]]:
         )
         return codes, lvls
 
-    lvls = sorted(uniq)
+    labels = [s if (s is not None and s != "") else None for s in jasp.series_to_factor_labels(series)]
+    lvls = sorted({s for s in labels if s is not None})
     lvl_map = {lv: i for i, lv in enumerate(lvls)}
-    codes = np.array(
-        [-1 if s is None else lvl_map[s] for s in str_vals], dtype=np.int32
-    )
+    codes = np.array([-1 if s is None else lvl_map[s] for s in labels], dtype=np.int32)
     return codes, lvls
 
 
