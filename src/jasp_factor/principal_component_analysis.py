@@ -6,15 +6,12 @@ import math
 from typing import Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator
 from scipy import stats
 
 import jasp
 
 from ._common import (
-    coerce_float,
-    coerce_single_str,
-    coerce_str_list,
     compute_poly_cor,
     cov_to_cor,
     emit_bartlett_table,
@@ -22,7 +19,6 @@ from ._common import (
     emit_mardia_table,
     emit_matrix_table,
     emit_scores_output_columns,
-    extract_var_types_from_envelope,
     nearest_pd,
     pa_suggested_count,
     pairwise_cov_cor,
@@ -36,34 +32,19 @@ from ._plots import build_path_diagram, build_scree_plot
 from ._rotations import rotate_loadings
 
 
-class PrincipalComponentAnalysisOptions(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
-
-    variables: list[str] = Field(default_factory=list)
-    variables_types: list[str] = Field(default_factory=list, alias="variables.types")
-    data_type: Literal["raw", "varianceCovariance"] = Field(
-        default="raw", alias="dataType"
-    )
-    sample_size: int = Field(default=200, ge=2, alias="sampleSize")
-    manual_number_of_components: int = Field(
-        default=1, ge=1, alias="manualNumberOfComponents"
-    )
-    component_count_method: Literal["manual", "parallelAnalysis", "eigenAbove"] = Field(
-        default="manual", alias="componentCountMethod"
-    )
-    eigenvalue_threshold: float = Field(default=1.0, alias="eigenvalueThreshold")
-    parallel_analysis_threshold: Literal["percentile95", "mean"] = Field(
-        default="percentile95", alias="parallelAnalysisThreshold"
-    )
-    parallel_analysis_iterations: int = Field(
-        default=100, ge=2, alias="parallelAnalysisIterations"
-    )
-    rotation_method: Literal["orthogonal", "oblique"] = Field(
-        default="oblique", alias="rotationMethod"
-    )
+class PrincipalComponentAnalysisOptions(jasp.OptionsModel):
+    variables: jasp.QmlVars = Field(default_factory=list)
+    data_type: Literal["raw", "varianceCovariance"] = "raw"
+    sample_size: jasp.QmlInt = Field(default=200, ge=2)
+    manual_number_of_components: jasp.QmlInt = Field(default=1, ge=1)
+    component_count_method: Literal["manual", "parallelAnalysis", "eigenAbove"] = "manual"
+    eigenvalue_threshold: jasp.QmlFloat = 1.0
+    parallel_analysis_threshold: Literal["percentile95", "mean"] = "percentile95"
+    parallel_analysis_iterations: jasp.QmlInt = Field(default=100, ge=2)
+    rotation_method: Literal["orthogonal", "oblique"] = "oblique"
     rotation_method_orthogonal: Literal[
         "none", "varimax", "quartimax", "bentlerT", "equamax", "geominT"
-    ] = Field(default="none", alias="rotationMethodOrthogonal")
+    ] = "none"
     rotation_method_oblique: Literal[
         "promax",
         "oblimin",
@@ -72,73 +53,40 @@ class PrincipalComponentAnalysisOptions(BaseModel):
         "biquartimin",
         "cluster",
         "geominQ",
-    ] = Field(default="promax", alias="rotationMethodOblique")
+    ] = "promax"
     base_decomposition_on: Literal[
         "correlationMatrix",
         "covarianceMatrix",
         "polychoricTetrachoricCorrelationMatrix",
-    ] = Field(default="correlationMatrix", alias="baseDecompositionOn")
-    na_action: Literal["pairwise", "listwise"] = Field(
-        default="pairwise", alias="naAction"
-    )
-    factoring_method: str = Field(default="minimumResidual", alias="factoringMethod")
-    loadings_display_limit: float = Field(
-        default=0.4, ge=0.0, le=1.0, alias="loadingsDisplayLimit"
-    )
-    loading_order: Literal["size", "variables"] = Field(
-        default="size", alias="loadingOrder"
-    )
+    ] = "correlationMatrix"
+    na_action: Literal["pairwise", "listwise"] = "pairwise"
+    factoring_method: jasp.QmlStr = "minimumResidual"
+    loadings_display_limit: jasp.QmlFloat = Field(default=0.4, ge=0.0, le=1.0)
+    loading_order: Literal["size", "variables"] = "size"
     size: Any = None
-    component_structure: bool = Field(default=False, alias="componentStructure")
-    component_correlations: bool = Field(default=False, alias="componentCorrelations")
-    fit_indices: bool = Field(default=False, alias="fitIndices")
-    residual_matrix: bool = Field(default=False, alias="residualMatrix")
-    path_diagram: bool = Field(default=False, alias="pathDiagram")
-    scree_plot: bool = Field(default=False, alias="screePlot")
-    scree_plot_parallel_analysis: bool = Field(
-        default=True, alias="screePlotParallelAnalysis"
-    )
-    kaiser_meyer_olkin_test: bool = Field(default=False, alias="kaiserMeyerOlkinTest")
-    bartlett_test: bool = Field(default=False, alias="bartlettTest")
-    mardia_test: bool = Field(default=False, alias="mardiaTest")
-    anti_image_correlation_matrix: bool = Field(
-        default=False, alias="antiImageCorrelationMatrix"
-    )
-    score_saved_to_data: bool = Field(default=False, alias="scoreSavedToData")
-    score_saved_to_data_prefix: str = Field(
-        default="PC", alias="scoreSavedToDataPrefix"
-    )
-    set_seed: bool = Field(default=False, alias="setSeed")
-    seed: int = Field(default=1, alias="seed")
-    plot_width: int = Field(default=480, ge=100, alias="plotWidth")
-    plot_height: int = Field(default=320, ge=100, alias="plotHeight")
+    component_structure: jasp.QmlBool = False
+    component_correlations: jasp.QmlBool = False
+    fit_indices: jasp.QmlBool = False
+    residual_matrix: jasp.QmlBool = False
+    path_diagram: jasp.QmlBool = False
+    scree_plot: jasp.QmlBool = False
+    scree_plot_parallel_analysis: jasp.QmlBool = True
+    kaiser_meyer_olkin_test: jasp.QmlBool = False
+    bartlett_test: jasp.QmlBool = False
+    mardia_test: jasp.QmlBool = False
+    anti_image_correlation_matrix: jasp.QmlBool = False
+    score_saved_to_data: jasp.QmlBool = False
+    score_saved_to_data_prefix: jasp.QmlStr = "PC"
+    set_seed: jasp.QmlBool = False
+    seed: jasp.QmlInt = 1
+    plot_width: jasp.QmlInt = Field(default=480, ge=100)
+    plot_height: jasp.QmlInt = Field(default=320, ge=100)
 
-    @model_validator(mode="before")
+    @field_validator("loading_order", mode="before")
     @classmethod
-    def _coerce_qml(cls, data: Any) -> Any:
-        out = extract_var_types_from_envelope(data, "variables")
-        if isinstance(out, dict):
-            # Support loadingOrder nested RadioButton names if emitted
-            if "loadingOrder" in out:
-                lo = coerce_single_str(out["loadingOrder"])
-                if lo in ("size", "variables"):
-                    out["loadingOrder"] = lo
-        return out
-
-    @field_validator("variables", "variables_types", mode="before")
-    @classmethod
-    def _v_list(cls, v: Any) -> list[str]:
-        return coerce_str_list(v)
-
-    @field_validator("score_saved_to_data_prefix", "factoring_method", mode="before")
-    @classmethod
-    def _v_str(cls, v: Any) -> str:
-        return coerce_single_str(v)
-
-    @field_validator("eigenvalue_threshold", "loadings_display_limit", mode="before")
-    @classmethod
-    def _v_flt(cls, v: Any) -> Any:
-        return coerce_float(v)
+    def _v_loading_order(cls, v: Any) -> Any:
+        lo = jasp.qml.coerce_single_str(v)
+        return lo if lo in ("size", "variables") else v
 
 
 def _sort_loadings_order(L: np.ndarray, limit: float, mode: str) -> list[int]:
@@ -325,7 +273,7 @@ def principalComponentAnalysis(
     prep = prepare_pca_efa_data(
         data,
         opts.variables,
-        declared_types=opts.variables_types,
+        declared_types=opts.qml_types_for("variables"),
         data_type=opts.data_type,
         na_action=opts.na_action,
         sample_size=opts.sample_size,

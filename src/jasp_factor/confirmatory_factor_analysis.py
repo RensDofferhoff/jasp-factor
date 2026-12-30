@@ -15,22 +15,20 @@ Pure NumPy + SciPy analytical-gradient SEM/CFA engine supporting:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
 import polars as pl
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, ModelWrapValidatorHandler, field_validator, model_validator
 from scipy import optimize, stats
 
 import jasp
 
 from ._common import (
     AliasMap,
-    coerce_float,
-    coerce_single_str,
-    coerce_str_list,
     cov_to_cor,
     disp_name,
     emit_bartlett_table,
@@ -39,7 +37,6 @@ from ._common import (
     emit_scores_output_columns,
     make_alias_map,
     nearest_pd,
-    normalize_ci_level,
     pairwise_cov_cor,
     prepare_pca_efa_data,
     resolve_var_types,
@@ -47,198 +44,139 @@ from ._common import (
     step_bartlett,
     step_kmo,
     step_poly_cor,
-    unwrap_qml,
 )
 from ._plots import build_misfit_heatmap, build_path_diagram
 
 
-class FactorSpec(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    name: str = ""
-    title: str = ""
-    indicators: list[str] = Field(default_factory=list)
-    indicator_types: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _unwrap(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        out = dict(data)
-        raw_ind = out.get("indicators")
-        if isinstance(raw_ind, dict) and "types" in raw_ind:
-            t = raw_ind.get("types")
-            if isinstance(t, list) and "indicator_types" not in out:
-                out["indicator_types"] = [str(x) for x in t]
-        out["indicators"] = coerce_str_list(raw_ind)
-        return out
+class FactorSpec(jasp.OptionsModel):
+    name: jasp.QmlStr = ""
+    title: jasp.QmlStr = ""
+    indicators: jasp.QmlVars = Field(default_factory=list)
+    indicator_types: jasp.QmlVars = Field(default_factory=list)
 
 
-class ConfirmatoryFactorAnalysisOptions(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
-
+class ConfirmatoryFactorAnalysisOptions(jasp.OptionsModel):
     factors: list[FactorSpec] = Field(default_factory=list)
-    data_type: Literal["raw", "varianceCovariance"] = Field(
-        default="raw", alias="dataType"
-    )
-    sample_size: int = Field(default=200, ge=2, alias="sampleSize")
-    available_factors: Any = Field(default=None, alias="availableFactors")
-    second_order: list[str] = Field(default_factory=list, alias="secondOrder")
-    mean_structure: bool = Field(default=False, alias="meanStructure")
+    data_type: Literal["raw", "varianceCovariance"] = "raw"
+    sample_size: jasp.QmlInt = Field(default=200, ge=2)
+    available_factors: Any = None
+    second_order: jasp.QmlVars = Field(default_factory=list)
+    mean_structure: jasp.QmlBool = False
     mean_structure_intercept_fixed_to_zero: Literal[
         "latent", "manifest", "meanManifest"
-    ] = Field(default="latent", alias="meanStructureInterceptFixedToZero")
-    factors_uncorrelated: bool = Field(default=False, alias="factorsUncorrelated")
-    exogenous_covariates_fixed: bool = Field(
-        default=True, alias="exogenousCovariatesFixed"
-    )
+    ] = "latent"
+    factors_uncorrelated: jasp.QmlBool = False
+    exogenous_covariates_fixed: jasp.QmlBool = True
     model_identification: Literal[
         "markerVariable", "factorVariance", "effectsCoding"
-    ] = Field(default="markerVariable", alias="modelIdentification")
-    residuals_covarying_available: Any = Field(
-        default=None, alias="residualsCovaryingAvailable"
-    )
-    residuals_covarying: Any = Field(default_factory=list, alias="residualsCovarying")
-    group: str = ""
+    ] = "markerVariable"
+    residuals_covarying_available: Any = None
+    residuals_covarying: Any = Field(default_factory=list)
+    group: jasp.QmlVar = ""
     invariance_testing: Literal[
         "configural", "metric", "scalar", "strict", "structural", ""
-    ] = Field(default="configural", alias="invarianceTesting")
+    ] = "configural"
 
     # Additional Output
-    fit_measures: bool = Field(default=False, alias="fitMeasures")
-    kaiser_meyer_olkin_test: bool = Field(default=False, alias="kaiserMeyerOlkinTest")
-    bartlett_test: bool = Field(default=False, alias="bartlettTest")
-    r_squared: bool = Field(default=False, alias="rSquared")
-    average_variance_extracted: bool = Field(
-        default=False, alias="averageVarianceExtracted"
-    )
-    heterotrait_monotrait_ratio: bool = Field(
-        default=False, alias="heterotraitMonotraitRatio"
-    )
-    reliability: bool = Field(default=False, alias="reliability")
-    implied_covariance_matrix: bool = Field(
-        default=False, alias="impliedCovarianceMatrix"
-    )
-    residual_covariance_matrix: bool = Field(
-        default=False, alias="residualCovarianceMatrix"
-    )
-    modification_indices: bool = Field(default=False, alias="modificationIndices")
-    modification_indices_cutoff: float = Field(
-        default=3.84, ge=0.0, alias="modificationIndicesCutoff"
-    )
-    lavaan_syntax: bool = Field(default=False, alias="lavaanSyntax")
+    fit_measures: jasp.QmlBool = False
+    kaiser_meyer_olkin_test: jasp.QmlBool = False
+    bartlett_test: jasp.QmlBool = False
+    r_squared: jasp.QmlBool = False
+    average_variance_extracted: jasp.QmlBool = False
+    heterotrait_monotrait_ratio: jasp.QmlBool = False
+    reliability: jasp.QmlBool = False
+    implied_covariance_matrix: jasp.QmlBool = False
+    residual_covariance_matrix: jasp.QmlBool = False
+    modification_indices: jasp.QmlBool = False
+    modification_indices_cutoff: jasp.QmlFloat = Field(default=3.84, ge=0.0)
+    lavaan_syntax: jasp.QmlBool = False
 
     # Plots
-    misfit_plot: bool = Field(default=False, alias="misfitPlot")
-    path_plot: bool = Field(default=False, alias="pathPlot")
-    path_plot_parameter: bool = Field(default=False, alias="pathPlotParameter")
-    path_plot_standardized: bool = Field(default=False, alias="pathPlotStandardized")
-    path_plot_font_size: float = Field(
-        default=0.9, ge=0.1, le=10.0, alias="pathPlotFontSize"
-    )
-    path_plot_mean: bool = Field(default=False, alias="pathPlotMean")
-    path_plot_variance: bool = Field(default=True, alias="pathPlotVariance")
-    path_plot_rotated: bool = Field(default=False, alias="pathPlotRotated")
+    misfit_plot: jasp.QmlBool = False
+    path_plot: jasp.QmlBool = False
+    path_plot_parameter: jasp.QmlBool = False
+    path_plot_standardized: jasp.QmlBool = False
+    path_plot_font_size: jasp.QmlFloat = Field(default=0.9, ge=0.1, le=10.0)
+    path_plot_mean: jasp.QmlBool = False
+    path_plot_variance: jasp.QmlBool = True
+    path_plot_rotated: jasp.QmlBool = False
 
     # Advanced
-    package_mimiced: Literal["lavaan", "mplus", "eqs"] = Field(
-        default="lavaan", alias="packageMimiced"
-    )
-    estimator: str = Field(default="default", alias="estimator")
-    se_type: Literal["default", "standard", "robust", "bootstrap"] = Field(
-        default="default", alias="seType"
-    )
-    bootstrap_samples: int = Field(default=1000, ge=5, alias="bootstrapSamples")
-    ci_level: float = Field(default=0.95, gt=0.0, lt=1.0, alias="ciLevel")
+    package_mimiced: Literal["lavaan", "mplus", "eqs"] = "lavaan"
+    estimator: jasp.QmlStr = "default"
+    se_type: Literal["default", "standard", "robust", "bootstrap"] = "default"
+    bootstrap_samples: jasp.QmlInt = Field(default=1000, ge=5)
+    ci_level: jasp.QmlCI = Field(default=0.95, gt=0.0, lt=1.0)
     na_action: Literal[
         "fiml", "listwise", "pairwise", "twoStage", "robustTwoStage"
-    ] = Field(default="fiml", alias="naAction")
+    ] = "fiml"
     standardized: Literal[
         "none", "latentVariables", "all", "noExogenousCovariates"
-    ] = Field(default="none", alias="standardized")
-    factor_score_saved_to_data: bool = Field(
-        default=False, alias="factorScoreSavedToData"
-    )
-    factor_score_saved_to_data_prefix: str = Field(
-        default="FS", alias="factorScoreSavedToDataPrefix"
-    )
-    manifest_intercepts_fixed_to_zero: bool = Field(
-        default=False, alias="manifestInterceptsFixedToZero"
-    )
-    latent_intercepts_fixed_to_zero: bool = Field(
-        default=True, alias="latentInterceptsFixedToZero"
-    )
-    residual_single_indicator_omitted: bool = Field(
-        default=True, alias="residualSingleIndicatorOmitted"
-    )
-    residual_variances: bool = Field(default=True, alias="residualVariances")
-    exogenous_latents_correlated: bool = Field(
-        default=True, alias="exogenousLatentsCorrelated"
-    )
-    thresholds: bool = Field(default=True, alias="thresholds")
-    scaling_parameter: bool = Field(default=True, alias="scalingParameter")
-    dependent_variables_correlated: bool = Field(
-        default=True, alias="dependentVariablesCorrelated"
-    )
-    set_seed: bool = Field(default=False, alias="setSeed")
-    seed: int = Field(default=1, alias="seed")
-    plot_width: int = Field(default=640, ge=100, alias="plotWidth")
-    plot_height: int = Field(default=320, ge=100, alias="plotHeight")
+    ] = "none"
+    factor_score_saved_to_data: jasp.QmlBool = False
+    factor_score_saved_to_data_prefix: jasp.QmlStr = "FS"
+    manifest_intercepts_fixed_to_zero: jasp.QmlBool = False
+    latent_intercepts_fixed_to_zero: jasp.QmlBool = True
+    residual_single_indicator_omitted: jasp.QmlBool = True
+    residual_variances: jasp.QmlBool = True
+    exogenous_latents_correlated: jasp.QmlBool = True
+    thresholds: jasp.QmlBool = True
+    scaling_parameter: jasp.QmlBool = True
+    dependent_variables_correlated: jasp.QmlBool = True
+    set_seed: jasp.QmlBool = False
+    seed: jasp.QmlInt = 1
+    plot_width: jasp.QmlInt = Field(default=640, ge=100)
+    plot_height: jasp.QmlInt = Field(default=320, ge=100)
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _coerce_qml(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        out = dict(data)
-        if "factors" in out:
-            raw_f = unwrap_qml(out["factors"])
+    def _preserve_nested_factor_types(
+        cls, data: Any, handler: ModelWrapValidatorHandler[Any]
+    ) -> Any:
+        # Preserve nested QML `indicators.types` inside `factors[i]` before
+        # `OptionsModel` runs `unwrap_qml_recursive` over the top-level dict.
+        if isinstance(data, Mapping) and "factors" in data:
+            raw_f = jasp.qml.unwrap_qml(data["factors"])
+            out = dict(data)
             if not isinstance(raw_f, list):
                 out["factors"] = []
-        return out
+            else:
+                patched: list[Any] = []
+                for item in raw_f:
+                    if isinstance(item, Mapping):
+                        d = dict(item)
+                        if "indicator_types" not in d and "indicatorTypes" not in d:
+                            t = jasp.qml.extract_qml_types(d, "indicators")
+                            if t:
+                                d["indicator_types"] = t
+                        patched.append(d)
+                    else:
+                        patched.append(item)
+                out["factors"] = patched
+            return handler(out)
+        return handler(data)
 
-    @field_validator("second_order", mode="before")
+    @field_validator("invariance_testing", mode="before")
     @classmethod
-    def _v_so(cls, v: Any) -> list[str]:
-        return coerce_str_list(v)
-
-    @field_validator(
-        "group",
-        "factor_score_saved_to_data_prefix",
-        "invariance_testing",
-        "estimator",
-        mode="before",
-    )
-    @classmethod
-    def _v_str(cls, v: Any) -> str:
-        return coerce_single_str(v)
-
-    @field_validator("ci_level", mode="before")
-    @classmethod
-    def _v_ci(cls, v: Any) -> Any:
-        return normalize_ci_level(v)
-
-    @field_validator("modification_indices_cutoff", "path_plot_font_size", mode="before")
-    @classmethod
-    def _v_flt(cls, v: Any) -> Any:
-        return coerce_float(v)
+    def _v_invariance(cls, v: Any) -> Any:
+        return jasp.qml.coerce_single_str(v, "")
 
 
 def _parse_rescov(
     raw_rc: Any, all_indics: list[str], data: jasp.Dataset
 ) -> tuple[bool, list[tuple[str, str]]]:
-    val = unwrap_qml(raw_rc)
+    val = jasp.qml.unwrap_qml(raw_rc)
     if not isinstance(val, list) or not val:
         return True, []
     disp_map = {disp_name(data, c): c for c in all_indics}
     ind_set = set(all_indics)
     pairs: list[tuple[str, str]] = []
     for el in val:
-        u = unwrap_qml(el)
+        u = jasp.qml.unwrap_qml(el)
         if isinstance(u, dict) and "variable" in u:
-            pair = coerce_str_list(u["variable"])
+            pair = jasp.qml.coerce_str_list(u["variable"])
         else:
-            pair = coerce_str_list(u)
+            pair = jasp.qml.coerce_str_list(u)
         if not pair:
             continue
         if len(pair) < 2:
@@ -3831,7 +3769,7 @@ def confirmatoryFactorAnalysis(
     # Resolve variable types across factors
     decl_type_map: dict[str, str] = {}
     for f in factors:
-        for ind, t in zip(f.indicators, f.indicator_types):
+        for ind, t in zip(f.indicators, f.indicator_types or f.qml_types_for("indicators")):
             if t:
                 decl_type_map[ind] = t
     decl_types = [decl_type_map.get(ind, "") for ind in all_indics]

@@ -8,108 +8,80 @@ from typing import Any, Literal
 
 import numpy as np
 import polars as pl
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field
 from scipy import optimize
 
 import jasp
 
 from ._common import (
-    coerce_single_str,
-    coerce_str_list,
     emit_scores_output_columns,
     make_alias_map,
     safe_std,
     series_to_numeric_array,
-    unwrap_qml,
 )
 from ._plots import build_lca_profile_plot
 
 
-class LatentClassAnalysisOptions(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
-
-    indicators: list[str] = Field(default_factory=list)
-    indicators_types: list[str] = Field(default_factory=list, alias="indicators.types")
-    covariates: list[str] = Field(default_factory=list)
-    number_of_classes: int = Field(default=1, ge=1, alias="numberOfClasses")
-    model_selection: Literal["all", "bic", "aic", "manual"] = Field(
-        default="all", alias="modelSelection"
+class LatentClassAnalysisOptions(jasp.OptionsModel):
+    indicators: jasp.QmlVars = Field(default_factory=list)
+    covariates: jasp.QmlVars = Field(default_factory=list)
+    number_of_classes: jasp.QmlInt = Field(default=1, ge=1)
+    model_selection: Literal["all", "bic", "aic", "manual"] = "all"
+    selected_classes: jasp.QmlInt = Field(default=1, ge=1)
+    number_of_random_starts: jasp.QmlInt = Field(
+        default=1, ge=1, validation_alias=AliasChoices("numberOfRandomStarts", "nrep")
     )
-    selected_classes: int = Field(default=1, ge=1, alias="selectedClasses")
-    number_of_random_starts: int = Field(
-        default=1, ge=1, alias="numberOfRandomStarts"
-    )
-    max_iterations: int = Field(default=1000, ge=1, alias="maxIterations")
-    set_seed: bool = Field(default=False, alias="setSeed")
-    seed: int = Field(default=1, alias="seed")
+    max_iterations: jasp.QmlInt = Field(default=1000, ge=1)
+    set_seed: jasp.QmlBool = False
+    seed: jasp.QmlInt = 1
     na_action: Literal["include", "listwise"] = Field(
-        default="include", alias="naAction"
+        default="include", validation_alias=AliasChoices("naAction", "missingValues")
     )
-    item_response_probabilities: bool = Field(
-        default=True, alias="itemResponseProbabilities"
+    item_response_probabilities: jasp.QmlBool = True
+    item_response_probabilities_plot: jasp.QmlBool = False
+    item_response_probabilities_plot_label_rotation: jasp.QmlBool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "itemResponseProbabilitiesPlotLabelRotation", "rotatePlotLabels"
+        ),
     )
-    item_response_probabilities_plot: bool = Field(
-        default=False, alias="itemResponseProbabilitiesPlot"
+    item_response_probabilities_plot_legend: jasp.QmlBool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "itemResponseProbabilitiesPlotLegend", "showLevelsLegend"
+        ),
     )
-    item_response_probabilities_plot_label_rotation: bool = Field(
-        default=False, alias="itemResponseProbabilitiesPlotLabelRotation"
+    number_of_classes_saved_to_data: jasp.QmlInt = Field(
+        default=1,
+        ge=1,
+        validation_alias=AliasChoices("numberOfClassesSavedToData", "saveForClasses"),
     )
-    item_response_probabilities_plot_legend: bool = Field(
-        default=False, alias="itemResponseProbabilitiesPlotLegend"
+    class_probability_saved_to_data: jasp.QmlBool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "classProbabilitySavedToData", "saveClassProbabilities"
+        ),
     )
-    number_of_classes_saved_to_data: int = Field(
-        default=1, ge=1, alias="numberOfClassesSavedToData"
+    class_probability_saved_to_data_prefix: jasp.QmlStr = Field(
+        default="classProb",
+        validation_alias=AliasChoices(
+            "classProbabilitySavedToDataPrefix", "saveClassProbabilitiesPrefix"
+        ),
     )
-    class_probability_saved_to_data: bool = Field(
-        default=False, alias="classProbabilitySavedToData"
+    classification_saved_to_data: jasp.QmlBool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "classificationSavedToData", "saveClassification"
+        ),
     )
-    class_probability_saved_to_data_prefix: str = Field(
-        default="classProb", alias="classProbabilitySavedToDataPrefix"
+    classification_saved_to_data_column: jasp.QmlStr = Field(
+        default="classAssignment",
+        validation_alias=AliasChoices(
+            "classificationSavedToDataColumn", "saveClassificationColumn"
+        ),
     )
-    classification_saved_to_data: bool = Field(
-        default=False, alias="classificationSavedToData"
-    )
-    classification_saved_to_data_column: str = Field(
-        default="classAssignment", alias="classificationSavedToDataColumn"
-    )
-    plot_width: int = Field(default=480, ge=100, alias="plotWidth")
-    plot_height: int = Field(default=320, ge=100, alias="plotHeight")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _coerce_qml_and_aliases(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        out = dict(data)
-        legacy_map = {
-            "nrep": "numberOfRandomStarts",
-            "missingValues": "naAction",
-            "rotatePlotLabels": "itemResponseProbabilitiesPlotLabelRotation",
-            "showLevelsLegend": "itemResponseProbabilitiesPlotLegend",
-            "saveForClasses": "numberOfClassesSavedToData",
-            "saveClassProbabilities": "classProbabilitySavedToData",
-            "saveClassProbabilitiesPrefix": "classProbabilitySavedToDataPrefix",
-            "saveClassification": "classificationSavedToData",
-            "saveClassificationColumn": "classificationSavedToDataColumn",
-        }
-        for old_k, new_k in legacy_map.items():
-            if old_k in out and new_k not in out:
-                out[new_k] = out[old_k]
-        return out
-
-    @field_validator("indicators", "indicators_types", "covariates", mode="before")
-    @classmethod
-    def _v_list(cls, v: Any) -> list[str]:
-        return coerce_str_list(v)
-
-    @field_validator(
-        "class_probability_saved_to_data_prefix",
-        "classification_saved_to_data_column",
-        mode="before",
-    )
-    @classmethod
-    def _v_str(cls, v: Any) -> str:
-        return coerce_single_str(v)
+    plot_width: jasp.QmlInt = Field(default=480, ge=100)
+    plot_height: jasp.QmlInt = Field(default=320, ge=100)
 
 
 def _encode_indicator_series(series: pl.Series) -> tuple[np.ndarray, list[str]]:
