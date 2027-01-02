@@ -65,6 +65,7 @@ def build_path_diagram(
     rotated: bool = True,
     font_size: float = 10.0,
     reorder_indicators: bool = True,
+    cor_is_cov: bool = False,
     width: int = 560,
     height: int | None = None,
 ) -> alt.LayerChart | None:
@@ -106,11 +107,30 @@ def build_path_diagram(
             so_label = jg.decode_label(str(second_order["label"]))
     has_so = len(so_indices) > 0 and len(so_weights) == len(so_indices)
 
+    fcor_arr: np.ndarray | None = (
+        np.asarray(factor_cor, dtype=np.float64)
+        if (factor_cor is not None and n_fac >= 2)
+        else None
+    )
+    has_fac_arcs = False
+    if fcor_arr is not None:
+        for a in range(n_fac - 1):
+            for b in range(a + 1, n_fac):
+                cv = float(fcor_arr[a, b])
+                if math.isfinite(cv) and abs(cv) >= 1e-6:
+                    has_fac_arcs = True
+                    break
+            if has_fac_arcs:
+                break
+    has_any_arcs = has_fac_arcs or (
+        has_so and any(math.isfinite(cv) and abs(cv) >= 1e-6 for _, cv in so_cors)
+    )
+
     if height is None:
         if rotated:
             height = max(300, 48 * max(n_ind, n_fac) + 70)
         else:
-            height = 460 if has_so else 340
+            height = 460 if has_so else 360
 
     def _spread(k: int, lo: float, hi: float) -> np.ndarray:
         if k == 1:
@@ -119,7 +139,7 @@ def build_path_diagram(
 
     if rotated:
         x_so = 1.0
-        x_fac = 3.8 if has_so else 2.4
+        x_fac = 3.8 if has_so else (3.2 if has_any_arcs else 2.4)
         x_ind = 8.2 if has_so else 7.8
         fac_x = np.full(n_fac, x_fac, dtype=np.float64)
         fac_y = _spread(n_fac, 1.5, 8.5)
@@ -128,8 +148,8 @@ def build_path_diagram(
         so_x = [x_so] if has_so else []
         so_y = [5.0] if has_so else []
     else:
-        y_so = 8.8
-        y_fac = 5.8 if has_so else 7.6
+        y_so = 8.6
+        y_fac = 5.4 if has_so else 6.6
         y_ind = 2.2
         fac_x = _spread(n_fac, 8.2, 1.8)
         fac_y = np.full(n_fac, y_fac, dtype=np.float64)
@@ -137,6 +157,12 @@ def build_path_diagram(
         ind_y = np.full(n_ind, y_ind, dtype=np.float64)
         so_x = [5.0] if has_so else []
         so_y = [y_so] if has_so else []
+
+    ind_step = (
+        (9.2 - 0.8) / max(n_ind - 1, 1) if rotated else (9.1 - 0.9) / max(n_ind - 1, 1)
+    )
+    bw = 0.85 if rotated else min(0.42, 0.42 * ind_step)
+    bh = min(0.34, 0.38 * ind_step) if rotated else 0.42
 
     edge_rows: list[dict[str, object]] = []
     for j in range(n_fac):
@@ -151,7 +177,10 @@ def build_path_diagram(
             if dist > 1e-6:
                 ux, uy = dx / dist, dy / dist
                 xs, ys = x0 + ux * 0.55, y0 + uy * 0.55
-                xe, ye = x1 - ux * 0.55, y1 - uy * 0.55
+                tx = (bw + 0.08) / abs(ux) if abs(ux) > 1e-6 else float("inf")
+                ty = (bh + 0.08) / abs(uy) if abs(uy) > 1e-6 else float("inf")
+                back_end = min(tx, ty, dist * 0.45)
+                xe, ye = x1 - ux * back_end, y1 - uy * back_end
             else:
                 xs, ys, xe, ye = x0, y0, x1, y1
             edge_rows.append(
@@ -201,8 +230,91 @@ def build_path_diagram(
                 }
             )
 
-    sc_x = alt.Scale(domain=[-0.4, 10.6], nice=False, zero=False)
-    sc_y = alt.Scale(domain=[-0.4, 10.4], nice=False, zero=False)
+    # Precompute factor correlation / covariance Bezier arcs so domain bounds expand cleanly
+    arc_rows: list[dict[str, object]] = []
+    arc_lbl_rows: list[dict[str, object]] = []
+    if has_any_arcs:
+        t_seq = np.linspace(0.0, 1.0, 21)
+        mid_idx = 10
+        if fcor_arr is not None:
+            for a in range(n_fac - 1):
+                for b in range(a + 1, n_fac):
+                    cv = float(fcor_arr[a, b])
+                    if not math.isfinite(cv) or abs(cv) < 1e-6:
+                        continue
+                    span = b - a
+                    if rotated:
+                        bulge = 1.60 + 2.40 * (span - 1)
+                        p0x, p0y = float(fac_x[a]) - 0.50, float(fac_y[a]) - 0.16
+                        p2x, p2y = float(fac_x[b]) - 0.50, float(fac_y[b]) + 0.16
+                        cx, cy = min(p0x, p2x) - bulge, 0.5 * (p0y + p2y)
+                    else:
+                        bulge = 1.80 + 2.60 * (span - 1)
+                        p0x, p0y = float(fac_x[a]) + 0.16, float(fac_y[a]) + 0.58
+                        p2x, p2y = float(fac_x[b]) - 0.16, float(fac_y[b]) + 0.58
+                        cx, cy = 0.5 * (p0x + p2x), max(p0y, p2y) + bulge
+                    bx = (1.0 - t_seq) ** 2 * p0x + 2.0 * (1.0 - t_seq) * t_seq * cx + t_seq**2 * p2x
+                    by = (1.0 - t_seq) ** 2 * p0y + 2.0 * (1.0 - t_seq) * t_seq * cy + t_seq**2 * p2y
+                    aid = f"cor_{a}_{b}"
+                    pair_lbl = f"{fac_lbls[a]} \u2194 {fac_lbls[b]}"
+                    for step_i, (px, py) in enumerate(zip(bx.tolist(), by.tolist()), start=1):
+                        arc_rows.append(
+                            {
+                                "arc_id": aid,
+                                "step": step_i,
+                                "x": px,
+                                "y": py,
+                                "cor": cv,
+                                "pair": pair_lbl,
+                            }
+                        )
+                    arc_lbl_rows.append(
+                        {"x": float(bx[mid_idx]), "y": float(by[mid_idx]), "lbl": f"{cv:.2f}"}
+                    )
+
+        if has_so and so_cors:
+            for other_idx, cv in so_cors:
+                if not math.isfinite(cv) or abs(cv) < 1e-6 or not (0 <= other_idx < n_fac):
+                    continue
+                if rotated:
+                    p0x, p0y = float(so_x[0]), float(so_y[0]) - 0.55
+                    p2x, p2y = float(fac_x[other_idx]) - 0.50, float(fac_y[other_idx])
+                    cx, cy = min(p0x, p2x) - 1.40, 0.5 * (p0y + p2y) - 0.4
+                else:
+                    p0x, p0y = float(so_x[0]) - 0.45, float(so_y[0]) + 0.35
+                    p2x, p2y = float(fac_x[other_idx]), float(fac_y[other_idx]) + 0.58
+                    cx, cy = 0.5 * (p0x + p2x) - 0.4, max(p0y, p2y) + 1.40
+                bx = (1.0 - t_seq) ** 2 * p0x + 2.0 * (1.0 - t_seq) * t_seq * cx + t_seq**2 * p2x
+                by = (1.0 - t_seq) ** 2 * p0y + 2.0 * (1.0 - t_seq) * t_seq * cy + t_seq**2 * p2y
+                aid = f"so_cor_{other_idx}"
+                pair_lbl = f"{so_label} \u2194 {fac_lbls[other_idx]}"
+                for step_i, (px, py) in enumerate(zip(bx.tolist(), by.tolist()), start=1):
+                    arc_rows.append(
+                        {
+                            "arc_id": aid,
+                            "step": step_i,
+                            "x": px,
+                            "y": py,
+                            "cor": cv,
+                            "pair": pair_lbl,
+                        }
+                    )
+                arc_lbl_rows.append(
+                    {"x": float(bx[mid_idx]), "y": float(by[mid_idx]), "lbl": f"{cv:.2f}"}
+                )
+
+    x_lo, x_hi = -0.4, 10.6
+    y_lo, y_hi = -0.4, 10.4
+    if arc_lbl_rows:
+        if rotated:
+            min_ax = min(float(r["x"]) for r in arc_lbl_rows)
+            x_lo = min(x_lo, min_ax - 1.15)
+        else:
+            max_ay = max(float(r["y"]) for r in arc_lbl_rows)
+            y_hi = max(y_hi, max_ay + 0.95)
+
+    sc_x = alt.Scale(domain=[x_lo, x_hi], nice=False, zero=False)
+    sc_y = alt.Scale(domain=[y_lo, y_hi], nice=False, zero=False)
 
     def _x(f: str) -> alt.X:
         return alt.X(f"{f}:Q", title=None, axis=None, scale=sc_x)
@@ -222,7 +334,7 @@ def build_path_diagram(
         )
         layers.append(
             alt.Chart(edge_df)
-            .mark_rule()
+            .mark_rule(clip=True)
             .encode(
                 x=_x("x"),
                 y=_y("y"),
@@ -244,7 +356,7 @@ def build_path_diagram(
         )
         layers.append(
             alt.Chart(edge_df)
-            .mark_point(filled=True, size=34)
+            .mark_point(filled=True, size=34, clip=True)
             .encode(
                 x=_x("x2"),
                 y=_y("y2"),
@@ -255,101 +367,49 @@ def build_path_diagram(
         if show_params:
             layers.append(
                 alt.Chart(edge_df)
-                .mark_text(fontSize=max(8.0, float(font_size) - 1.0), fontWeight="bold")
+                .mark_text(fontSize=max(8.0, float(font_size) - 1.0), fontWeight="bold", clip=True)
                 .encode(x=_x("xm"), y=_y("ym"), text="lbl:N")
             )
 
-    # Factor correlation Bezier arcs (including partial Second-Order exogenous covariances)
-    if (factor_cor is not None and n_fac >= 2) or (has_so and so_cors):
-        arc_rows: list[dict[str, object]] = []
-        arc_lbl_rows: list[dict[str, object]] = []
-        t_seq = np.linspace(0.0, 1.0, 17)
-        if factor_cor is not None and n_fac >= 2:
-            fcor = np.asarray(factor_cor, dtype=np.float64)
-            for a in range(n_fac - 1):
-                for b in range(a + 1, n_fac):
-                    cv = float(fcor[a, b])
-                    if not math.isfinite(cv) or abs(cv) < 1e-6:
-                        continue
-                    span = b - a
-                    bulge = 0.65 + 0.45 * span
-                    if rotated:
-                        p0x, p0y = float(fac_x[a]) - 0.55, float(fac_y[a])
-                        p2x, p2y = float(fac_x[b]) - 0.55, float(fac_y[b])
-                        cx, cy = min(p0x, p2x) - bulge, 0.5 * (p0y + p2y)
-                    else:
-                        p0x, p0y = float(fac_x[a]), float(fac_y[a]) + 0.55
-                        p2x, p2y = float(fac_x[b]), float(fac_y[b]) + 0.55
-                        cx, cy = 0.5 * (p0x + p2x), max(p0y, p2y) + bulge
-                    bx = (1.0 - t_seq) ** 2 * p0x + 2.0 * (1.0 - t_seq) * t_seq * cx + t_seq**2 * p2x
-                    by = (1.0 - t_seq) ** 2 * p0y + 2.0 * (1.0 - t_seq) * t_seq * cy + t_seq**2 * p2y
-                    aid = f"cor_{a}_{b}"
-                    pair_lbl = f"{fac_lbls[a]} \u2194 {fac_lbls[b]}"
-                    for step_i, (px, py) in enumerate(zip(bx.tolist(), by.tolist()), start=1):
-                        arc_rows.append(
-                            {
-                                "arc_id": aid,
-                                "step": step_i,
-                                "x": px,
-                                "y": py,
-                                "cor": cv,
-                                "pair": pair_lbl,
-                            }
-                        )
-                    arc_lbl_rows.append({"x": float(bx[8]), "y": float(by[8]), "lbl": f"{cv:.2f}"})
-
-        if has_so and so_cors:
-            for other_idx, cv in so_cors:
-                if not math.isfinite(cv) or abs(cv) < 1e-6 or not (0 <= other_idx < n_fac):
-                    continue
-                if rotated:
-                    p0x, p0y = float(so_x[0]), float(so_y[0]) - 0.55
-                    p2x, p2y = float(fac_x[other_idx]) - 0.45, float(fac_y[other_idx])
-                    cx, cy = min(p0x, p2x) - 0.65, 0.5 * (p0y + p2y) - 0.4
-                else:
-                    p0x, p0y = float(so_x[0]) - 0.5, float(so_y[0])
-                    p2x, p2y = float(fac_x[other_idx]), float(fac_y[other_idx]) + 0.55
-                    cx, cy = 0.5 * (p0x + p2x) - 0.5, max(p0y, p2y) + 0.65
-                bx = (1.0 - t_seq) ** 2 * p0x + 2.0 * (1.0 - t_seq) * t_seq * cx + t_seq**2 * p2x
-                by = (1.0 - t_seq) ** 2 * p0y + 2.0 * (1.0 - t_seq) * t_seq * cy + t_seq**2 * p2y
-                aid = f"so_cor_{other_idx}"
-                pair_lbl = f"{so_label} \u2194 {fac_lbls[other_idx]}"
-                for step_i, (px, py) in enumerate(zip(bx.tolist(), by.tolist()), start=1):
-                    arc_rows.append(
-                        {
-                            "arc_id": aid,
-                            "step": step_i,
-                            "x": px,
-                            "y": py,
-                            "cor": cv,
-                            "pair": pair_lbl,
-                        }
-                    )
-                arc_lbl_rows.append({"x": float(bx[8]), "y": float(by[8]), "lbl": f"{cv:.2f}"})
-
-        if arc_rows:
-            arc_df = pl.DataFrame(arc_rows)
-            layers.append(
-                alt.Chart(arc_df)
-                .mark_line(strokeDash=[4, 3], strokeWidth=1.4, opacity=0.72)
-                .encode(
-                    x=_x("x"),
-                    y=_y("y"),
-                    detail="arc_id:N",
-                    order="step:Q",
-                    tooltip=[
-                        alt.Tooltip("pair:N", title="Correlation"),
-                        alt.Tooltip("cor:Q", format=".3f", title="r"),
-                    ],
+    # Factor correlation / covariance Bezier arcs & offset labels
+    if arc_rows:
+        arc_df = pl.DataFrame(arc_rows)
+        cor_pair_title = "Covariance" if cor_is_cov else "Correlation"
+        cor_val_title = "Cov" if cor_is_cov else "r"
+        layers.append(
+            alt.Chart(arc_df)
+            .mark_line(strokeDash=[4, 3], strokeWidth=1.4, opacity=0.72, clip=True)
+            .encode(
+                x=_x("x"),
+                y=_y("y"),
+                detail="arc_id:N",
+                order="step:Q",
+                tooltip=[
+                    alt.Tooltip("pair:N", title=cor_pair_title),
+                    alt.Tooltip("cor:Q", format=".3f", title=cor_val_title),
+                ],
+            )
+        )
+        if show_params and arc_lbl_rows:
+            al_df = pl.DataFrame(arc_lbl_rows)
+            arc_txt_mark = (
+                alt.Chart(al_df).mark_text(
+                    fontSize=max(8.0, float(font_size) - 1.0),
+                    align="right",
+                    baseline="middle",
+                    dx=-5,
+                    clip=True,
+                )
+                if rotated
+                else alt.Chart(al_df).mark_text(
+                    fontSize=max(8.0, float(font_size) - 1.0),
+                    align="center",
+                    baseline="bottom",
+                    dy=-4,
+                    clip=True,
                 )
             )
-            if show_params and arc_lbl_rows:
-                al_df = pl.DataFrame(arc_lbl_rows)
-                layers.append(
-                    alt.Chart(al_df)
-                    .mark_text(fontSize=max(8.0, float(font_size) - 1.0))
-                    .encode(x=_x("x"), y=_y("y"), text="lbl:N")
-                )
+            layers.append(arc_txt_mark.encode(x=_x("x"), y=_y("y"), text="lbl:N"))
 
     # Latent nodes (circles)
     lat_names = list(fac_lbls) + ([so_label] if has_so else [])
@@ -366,7 +426,9 @@ def build_path_diagram(
     )
     layers.append(
         alt.Chart(lat_df)
-        .mark_point(shape="circle", size=1800, filled=True, fillOpacity=0.12, strokeWidth=1.8)
+        .mark_point(
+            shape="circle", size=1800, filled=True, fillOpacity=0.12, strokeWidth=1.8, clip=True
+        )
         .encode(
             x=_x("x"),
             y=_y("y"),
@@ -378,13 +440,11 @@ def build_path_diagram(
     )
     layers.append(
         alt.Chart(lat_df)
-        .mark_text(fontSize=float(font_size), fontWeight="bold")
+        .mark_text(fontSize=float(font_size), fontWeight="bold", clip=True)
         .encode(x=_x("x"), y=_y("y"), text="label:N")
     )
 
     # Indicator nodes (rectangles)
-    bw = 0.85 if rotated else 0.42
-    bh = 0.34 if rotated else 0.42
     ind_rows: list[dict[str, object]] = []
     for i in range(n_ind):
         rv = float(rvar[i]) if (rvar is not None and math.isfinite(float(rvar[i]))) else None
@@ -407,12 +467,12 @@ def build_path_diagram(
         ind_tt.append(alt.Tooltip("resid:Q", format=".3f", title="Residual / Uniqueness"))
     layers.append(
         alt.Chart(ind_df)
-        .mark_rect(cornerRadius=3, fillOpacity=0.08, strokeWidth=1.4)
+        .mark_rect(cornerRadius=3, fillOpacity=0.08, strokeWidth=1.4, clip=True)
         .encode(x=_x("x_lo"), x2="x_hi:Q", y=_y("y_lo"), y2="y_hi:Q", tooltip=ind_tt)
     )
     layers.append(
         alt.Chart(ind_df)
-        .mark_text(fontSize=float(font_size))
+        .mark_text(fontSize=float(font_size), clip=True)
         .encode(x=_x("x"), y=_y("y"), text="label:N")
     )
 
@@ -451,7 +511,7 @@ def build_path_diagram(
             res_df = pl.DataFrame(res_rows)
             layers.append(
                 alt.Chart(res_df)
-                .mark_rule(strokeDash=[3, 2], strokeWidth=1.2, opacity=0.7)
+                .mark_rule(strokeDash=[3, 2], strokeWidth=1.2, opacity=0.7, clip=True)
                 .encode(x=_x("x"), y=_y("y"), x2="x2:Q", y2="y2:Q")
             )
             if show_params:
@@ -460,13 +520,15 @@ def build_path_diagram(
                     .mark_text(
                         fontSize=max(8.0, float(font_size) - 1.0),
                         align="left" if rotated else "center",
+                        clip=True,
                     )
                     .encode(x=_x("tx"), y=_y("ty"), text="lbl:N")
                 )
 
-    # Latent factor variance stubs (dashed self-loops / outward stubs)
+    # Latent factor variance stubs (dashed outward stubs)
     if show_variances and lvar is not None:
-        lres_rows: list[dict[str, object]] = []
+        lres_up: list[dict[str, object]] = []
+        lres_side: list[dict[str, object]] = []
         for idx_l, (lx, ly) in enumerate(zip(lat_x, lat_y)):
             if idx_l >= len(lvar):
                 continue
@@ -474,34 +536,47 @@ def build_path_diagram(
             if not math.isfinite(lv):
                 continue
             if rotated:
-                lres_rows.append(
+                lres_side.append(
                     {
-                        "x": float(lx) - 0.50,
+                        "x": float(lx) - 0.52,
                         "x2": float(lx) - 0.92,
                         "y": float(ly),
                         "y2": float(ly),
-                        "tx": float(lx) - 1.02,
+                        "tx": float(lx) - 1.00,
+                        "ty": float(ly),
+                        "lbl": f"{lv:.2f}",
+                    }
+                )
+            elif has_so and idx_l < n_fac:
+                # First-order factor under second-order: avoid colliding with incoming SO arrow from top
+                lres_side.append(
+                    {
+                        "x": float(lx) + 0.52,
+                        "x2": float(lx) + 0.88,
+                        "y": float(ly),
+                        "y2": float(ly),
+                        "tx": float(lx) + 0.96,
                         "ty": float(ly),
                         "lbl": f"{lv:.2f}",
                     }
                 )
             else:
-                lres_rows.append(
+                lres_up.append(
                     {
                         "x": float(lx),
                         "x2": float(lx),
-                        "y": float(ly) + 0.50,
-                        "y2": float(ly) + 0.92,
+                        "y": float(ly) + 0.58,
+                        "y2": float(ly) + 0.96,
                         "tx": float(lx),
-                        "ty": float(ly) + 1.06,
+                        "ty": float(ly) + 1.04,
                         "lbl": f"{lv:.2f}",
                     }
                 )
-        if lres_rows:
-            lres_df = pl.DataFrame(lres_rows)
+        if lres_up:
+            lres_df = pl.DataFrame(lres_up)
             layers.append(
                 alt.Chart(lres_df)
-                .mark_rule(strokeDash=[3, 2], strokeWidth=1.2, opacity=0.7)
+                .mark_rule(strokeDash=[3, 2], strokeWidth=1.2, opacity=0.7, clip=True)
                 .encode(x=_x("x"), y=_y("y"), x2="x2:Q", y2="y2:Q")
             )
             if show_params:
@@ -509,46 +584,84 @@ def build_path_diagram(
                     alt.Chart(lres_df)
                     .mark_text(
                         fontSize=max(8.0, float(font_size) - 1.0),
-                        align="right" if rotated else "center",
+                        align="center",
+                        baseline="bottom",
+                        clip=True,
+                    )
+                    .encode(x=_x("tx"), y=_y("ty"), text="lbl:N")
+                )
+        if lres_side:
+            lres_s_df = pl.DataFrame(lres_side)
+            layers.append(
+                alt.Chart(lres_s_df)
+                .mark_rule(strokeDash=[3, 2], strokeWidth=1.2, opacity=0.7, clip=True)
+                .encode(x=_x("x"), y=_y("y"), x2="x2:Q", y2="y2:Q")
+            )
+            if show_params:
+                layers.append(
+                    alt.Chart(lres_s_df)
+                    .mark_text(
+                        fontSize=max(8.0, float(font_size) - 1.0),
+                        align="right" if rotated else "left",
+                        baseline="middle",
+                        clip=True,
                     )
                     .encode(x=_x("tx"), y=_y("ty"), text="lbl:N")
                 )
 
     # Indicator & latent means / intercepts
     if show_means and (mu_vec is not None or lmu_vec is not None):
-        m_rows: list[dict[str, object]] = []
         if mu_vec is not None:
+            ind_m_rows: list[dict[str, object]] = []
             for i in range(n_ind):
                 mv = float(mu_vec[i])
                 if not math.isfinite(mv):
                     continue
-                m_rows.append(
+                ind_m_rows.append(
                     {
                         "x": float(ind_x[i]) + bw + 0.15 if rotated else float(ind_x[i]),
-                        "y": float(ind_y[i]) + bh + 0.20 if rotated else float(ind_y[i]) - bh - 1.20,
+                        "y": float(ind_y[i]) + bh + 0.20 if rotated else float(ind_y[i]) - bh - 1.25,
                         "lbl": f"\u03bc={mv:.2f}",
                     }
                 )
+            if ind_m_rows:
+                layers.append(
+                    alt.Chart(pl.DataFrame(ind_m_rows))
+                    .mark_text(
+                        fontSize=max(8.0, float(font_size) - 1.5),
+                        align="left" if rotated else "center",
+                        clip=True,
+                    )
+                    .encode(x=_x("x"), y=_y("y"), text="lbl:N")
+                )
         if lmu_vec is not None:
+            lat_m_rows: list[dict[str, object]] = []
             for idx_l, (lx, ly) in enumerate(zip(lat_x, lat_y)):
                 if idx_l >= len(lmu_vec):
                     continue
                 lmv = float(lmu_vec[idx_l])
                 if not math.isfinite(lmv):
                     continue
-                m_rows.append(
+                is_so_node = has_so and idx_l >= n_fac
+                x_off = 0.85 if is_so_node else 0.65
+                lat_m_rows.append(
                     {
-                        "x": float(lx) - 0.65 if rotated else float(lx),
-                        "y": float(ly) + 0.62 if rotated else float(ly) + 0.65,
+                        "x": float(lx) - 0.55 if rotated else float(lx) - x_off,
+                        "y": float(ly) + 0.62 if rotated else float(ly) + 0.18,
                         "lbl": f"\u03bc={lmv:.2f}",
                     }
                 )
-        if m_rows:
-            layers.append(
-                alt.Chart(pl.DataFrame(m_rows))
-                .mark_text(fontSize=max(8.0, float(font_size) - 1.5))
-                .encode(x=_x("x"), y=_y("y"), text="lbl:N")
-            )
+            if lat_m_rows:
+                layers.append(
+                    alt.Chart(pl.DataFrame(lat_m_rows))
+                    .mark_text(
+                        fontSize=max(8.0, float(font_size) - 1.5),
+                        align="right",
+                        baseline="middle",
+                        clip=True,
+                    )
+                    .encode(x=_x("x"), y=_y("y"), text="lbl:N")
+                )
 
     chart = alt.layer(*layers)
     if edge_rows:

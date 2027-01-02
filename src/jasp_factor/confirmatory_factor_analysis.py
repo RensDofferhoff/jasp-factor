@@ -4789,14 +4789,7 @@ def confirmatoryFactorAnalysis(
                 elif e.kind == "lv_int" and lmean is not None:
                     lmean[e.lhs_idx] = v
                 elif e.kind == "lv_cov" and allow_fcor:
-                    if opts.path_plot_standardized:
-                        cv = v
-                    else:
-                        psi_g = fit["Psi_tots"][gi]
-                        cv = float(
-                            psi_g[e.lhs_idx, e.rhs_idx]
-                            / math.sqrt(max(psi_g[e.lhs_idx, e.lhs_idx] * psi_g[e.rhs_idx, e.rhs_idx], 1e-12))
-                        )
+                    cv = v
                     if e.lhs_idx < len(factors) and e.rhs_idx < len(factors) and fcor is not None:
                         fcor[e.lhs_idx, e.rhs_idx] = fcor[e.rhs_idx, e.lhs_idx] = cv
                     elif spec.has_so:
@@ -4831,6 +4824,7 @@ def confirmatoryFactorAnalysis(
                 rotated=opts.path_plot_rotated,
                 font_size=round(10.0 * opts.path_plot_font_size),
                 reorder_indicators=False,
+                cor_is_cov=not opts.path_plot_standardized,
                 width=pw,
                 height=ph,
             )

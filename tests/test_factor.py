@@ -835,3 +835,83 @@ def test_layer3_variance_covariance_and_hint_callouts(tmp_path: Path) -> None:
         tmp_path=tmp_path / "cfa_cov",
     )
     assert "fit/chisq" in r_cfa_cov.node_ids
+
+
+def test_wave6_cfa_unstandardized_covariances_and_arc_clearance(tmp_path: Path) -> None:
+    """Wave 6 P0: unstandardized CFA path diagrams show raw covariances and offset arc labels."""
+    df_ma = pl.read_csv(FIXTURES_DIR / "mental_ability.csv")
+    base_opts = {
+        "factors": [
+            {"name": "Factor1", "title": "Visual", "indicators": ["x1", "x2", "x3"]},
+            {"name": "Factor2", "title": "Textual", "indicators": ["x4", "x5", "x6"]},
+            {"name": "Factor3", "title": "Speed", "indicators": ["x7", "x8", "x9"]},
+        ],
+        "pathPlot": True,
+        "pathPlotParameter": True,
+        "pathPlotVariance": True,
+        "pathPlotRotated": False,
+        "pathPlotStandardized": False,
+    }
+    r_unstd = jt.run(confirmatoryFactorAnalysis, df_ma, base_opts, tmp_path=tmp_path / "cfa_w6_unstd")
+    jt.assert_no_leaked_tokens(r_unstd.document, check_ids=True)
+
+    # Extract unstandardized factor covariances from the parameter table
+    fcov_rows = r_unstd.table("estimates/factor_covariances").rows or []
+    expected_covs = {f"{r['lhs']} \u2194 {r['rhs']}": float(r["est"]) for r in fcov_rows}
+    assert len(expected_covs) == 3
+
+    spec = r_unstd.plot("plots/path").spec
+    ds = spec["datasets"]
+    arc_vals: dict[str, float] = {}
+    arc_apex_ys: list[float] = []
+    lvar_ty: list[float] = []
+    arc_text_layer = None
+
+    for layer in spec["layer"]:
+        mark = layer.get("mark", {})
+        mtype = mark.get("type") if isinstance(mark, dict) else mark
+        dname = (layer.get("data") or {}).get("name")
+        rows = ds.get(dname, []) if dname else []
+        if mtype == "line" and rows and "pair" in rows[0]:
+            for r in rows:
+                if r.get("step") == 1:
+                    arc_vals[r["pair"]] = float(r["cor"])
+        elif mtype == "text" and isinstance(mark, dict) and mark.get("dy") == -4:
+            arc_text_layer = layer
+            arc_apex_ys = [float(r["y"]) for r in rows]
+        elif mtype == "text" and isinstance(mark, dict) and mark.get("baseline") == "bottom" and mark.get("dy") is None:
+            lvar_ty = [float(r["ty"]) for r in rows if "ty" in r]
+
+    assert arc_vals.keys() == expected_covs.keys()
+    for pair, exp_v in expected_covs.items():
+        assert math.isclose(arc_vals[pair], exp_v, abs_tol=1e-6), f"{pair}: {arc_vals[pair]} vs {exp_v}"
+
+    # Arc labels must be offset above the dashed curves and clear the middle factor variance label
+    assert arc_text_layer is not None
+    assert arc_text_layer["mark"].get("baseline") == "bottom"
+    assert lvar_ty and arc_apex_ys
+    assert max(arc_apex_ys) - max(lvar_ty) > 1.0
+
+    # Standardized CFA path plot must still show standardized correlations (|r| <= 1)
+    r_std = jt.run(
+        confirmatoryFactorAnalysis,
+        df_ma,
+        {**base_opts, "pathPlotStandardized": True, "standardized": "all"},
+        tmp_path=tmp_path / "cfa_w6_std",
+    )
+    std_spec = r_std.plot("plots/path").spec
+    std_ds = std_spec["datasets"]
+    std_arc_vals = {}
+    for layer in std_spec["layer"]:
+        mark = layer.get("mark", {})
+        mtype = mark.get("type") if isinstance(mark, dict) else mark
+        rows = std_ds.get((layer.get("data") or {}).get("name"), [])
+        if mtype == "line" and rows and "pair" in rows[0]:
+            for r in rows:
+                if r.get("step") == 1:
+                    std_arc_vals[r["pair"]] = float(r["cor"])
+    std_cov_rows = r_std.table("estimates/factor_covariances").rows or []
+    for row in std_cov_rows:
+        pair = f"{row['lhs']} \u2194 {row['rhs']}"
+        assert math.isclose(std_arc_vals[pair], float(row["est"]), abs_tol=1e-6)
+        assert not math.isclose(std_arc_vals[pair], expected_covs[pair], abs_tol=1e-2)
