@@ -915,3 +915,103 @@ def test_wave6_cfa_unstandardized_covariances_and_arc_clearance(tmp_path: Path) 
         pair = f"{row['lhs']} \u2194 {row['rhs']}"
         assert math.isclose(std_arc_vals[pair], float(row["est"]), abs_tol=1e-6)
         assert not math.isclose(std_arc_vals[pair], expected_covs[pair], abs_tol=1e-2)
+
+
+def test_wave7_efa_path_offsets_and_lca_centered_bars_with_legend(tmp_path: Path) -> None:
+    """Wave 7 P1: EFA loading/arc label offsets and LCA per-indicator centered bars + legend."""
+    df_ma = pl.read_csv(FIXTURES_DIR / "mental_ability.csv")
+    r_efa = jt.run(
+        exploratoryFactorAnalysis,
+        df_ma,
+        {
+            "variables": [f"x{i}" for i in range(1, 10)],
+            "manualNumberOfFactors": 3,
+            "factoringMethod": "minimumResidual",
+            "rotationMethod": "oblique",
+            "rotationMethodOblique": "promax",
+            "loadingsDisplayLimit": 0.3,
+            "pathDiagram": True,
+        },
+        tmp_path=tmp_path / "efa_w7",
+    )
+    jt.assert_valid_document(r_efa.document)
+    jt.assert_no_leaked_tokens(r_efa.document, check_ids=True)
+    spec_efa = r_efa.plot("plots/path").spec
+    ds_efa = spec_efa["datasets"]
+
+    # Loading labels must be offset strictly off edge midpoints (ly > ym in rotated horizontal layout)
+    load_lbl_layer = next(
+        ly
+        for ly in spec_efa["layer"]
+        if isinstance(ly.get("mark"), dict)
+        and ly["mark"].get("type") == "text"
+        and ly.get("encoding", {}).get("x", {}).get("field") == "lx"
+    )
+    edge_rows = ds_efa[load_lbl_layer["data"]["name"]]
+    assert edge_rows
+    for er in edge_rows:
+        assert float(er["ly"]) > float(er["ym"]) + 0.05
+
+    # Rotated correlation arc labels must sit left of dashed arcs and well inside x domain
+    arc_lbl_layer = next(
+        ly
+        for ly in spec_efa["layer"]
+        if isinstance(ly.get("mark"), dict)
+        and ly["mark"].get("type") == "text"
+        and ly["mark"].get("dx") == -5
+    )
+    x_dom = arc_lbl_layer["encoding"]["x"]["scale"]["domain"]
+    arc_rows = ds_efa[arc_lbl_layer["data"]["name"]]
+    assert arc_rows
+    assert min(float(ar["x"]) for ar in arc_rows) - float(x_dom[0]) >= 1.2
+
+    # LCA grouped bar chart with heterogeneous 2-level & 3-level items (legend flag False)
+    rng = np.random.default_rng(707)
+    n = 120
+    cls = rng.integers(0, 2, size=n)
+    df_lca = pl.DataFrame(
+        {
+            "item1": pl.Series(["Yes" if (c == 1) == (rng.random() < 0.8) else "No" for c in cls], dtype=pl.Enum(["No", "Yes"])),
+            "item2": pl.Series(["Yes" if (c == 0) == (rng.random() < 0.8) else "No" for c in cls], dtype=pl.Enum(["No", "Yes"])),
+            "item3": pl.Series(
+                [rng.choice(["Low", "Moderate", "Severe"], p=[0.7, 0.2, 0.1] if c == 0 else [0.1, 0.2, 0.7]) for c in cls],
+                dtype=pl.Enum(["Low", "Moderate", "Severe"]),
+            ),
+            "item4": pl.Series(
+                [rng.choice(["Mild", "Moderate", "Severe"], p=[0.1, 0.2, 0.7] if c == 0 else [0.7, 0.2, 0.1]) for c in cls],
+                dtype=pl.Enum(["Mild", "Moderate", "Severe"]),
+            ),
+        }
+    )
+    r_lca = jt.run(
+        latentClassAnalysis,
+        df_lca,
+        {
+            "indicators": ["item1", "item2", "item3", "item4"],
+            "numberOfClasses": 2,
+            "numberOfRandomStarts": 2,
+            "setSeed": True,
+            "seed": 501,
+            "itemResponseProbabilitiesPlot": True,
+            "itemResponseProbabilitiesPlotLegend": False,
+        },
+        tmp_path=tmp_path / "lca_w7",
+    )
+    jt.assert_valid_document(r_lca.document)
+    jt.assert_no_leaked_tokens(r_lca.document, check_ids=True)
+    sp_lca = r_lca.plot("plots/item_probs_2").spec
+    enc = sp_lca["spec"]["encoding"]
+    assert "xOffset" not in enc
+    assert enc["x"]["field"] == "bar_lo"
+    assert enc["x2"]["field"] == "bar_hi"
+    assert enc["y2"]["field"] == "y0"
+    assert enc["color"]["legend"] is not None
+    assert sp_lca["spec"]["mark"].get("clip") is True
+
+    # Each indicator's bar cluster must be symmetrically centered on its integer tick 0..3
+    rows_lca = sp_lca["datasets"][sp_lca["data"]["name"]]
+    for idx, ind in enumerate(["item1", "item2", "item3", "item4"]):
+        sub = [r for r in rows_lca if r["indicator"] == ind and r["class"] == "Class 1"]
+        assert sub
+        center = 0.5 * (min(float(r["bar_lo"]) for r in sub) + max(float(r["bar_hi"]) for r in sub))
+        assert math.isclose(center, float(idx), abs_tol=1e-9)

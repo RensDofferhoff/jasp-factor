@@ -244,7 +244,7 @@ def build_path_diagram(
                         continue
                     span = b - a
                     if rotated:
-                        bulge = 1.60 + 2.40 * (span - 1)
+                        bulge = 1.50 + 2.75 * (span - 1)
                         p0x, p0y = float(fac_x[a]) - 0.50, float(fac_y[a]) - 0.16
                         p2x, p2y = float(fac_x[b]) - 0.50, float(fac_y[b]) + 0.16
                         cx, cy = min(p0x, p2x) - bulge, 0.5 * (p0y + p2y)
@@ -308,10 +308,36 @@ def build_path_diagram(
     if arc_lbl_rows:
         if rotated:
             min_ax = min(float(r["x"]) for r in arc_lbl_rows)
-            x_lo = min(x_lo, min_ax - 1.15)
+            x_lo = min(x_lo, min_ax - 1.30)
         else:
             max_ay = max(float(r["y"]) for r in arc_lbl_rows)
             y_hi = max(y_hi, max_ay + 0.95)
+
+    # Offset loading labels perpendicularly in pixel space so numbers never sit on path strokes
+    px_per_x = max(float(width) / max(x_hi - x_lo, 1e-6), 1.0)
+    px_per_y = max(float(height) / max(y_hi - y_lo, 1e-6), 1.0)
+    for row in edge_rows:
+        dx_px = (float(row["x2"]) - float(row["x"])) * px_per_x
+        dy_px = (float(row["y2"]) - float(row["y"])) * px_per_y
+        len_px = math.hypot(dx_px, dy_px)
+        xm = float(row["xm"])
+        ym = float(row["ym"])
+        if len_px > 1e-6:
+            ux_p = dx_px / len_px
+            uy_p = dy_px / len_px
+            nx_p, ny_p = -uy_p, ux_p
+            if rotated:
+                if ny_p < 0.0:
+                    nx_p, ny_p = -nx_p, -ny_p
+            else:
+                if nx_p < 0.0:
+                    nx_p, ny_p = -nx_p, -ny_p
+            off_p = 9.0 + 5.0 * abs(uy_p)
+            row["lx"] = xm + (nx_p * off_p) / px_per_x
+            row["ly"] = ym + (ny_p * off_p) / px_per_y
+        else:
+            row["lx"] = xm
+            row["ly"] = ym
 
     sc_x = alt.Scale(domain=[x_lo, x_hi], nice=False, zero=False)
     sc_y = alt.Scale(domain=[y_lo, y_hi], nice=False, zero=False)
@@ -367,8 +393,14 @@ def build_path_diagram(
         if show_params:
             layers.append(
                 alt.Chart(edge_df)
-                .mark_text(fontSize=max(8.0, float(font_size) - 1.0), fontWeight="bold", clip=True)
-                .encode(x=_x("xm"), y=_y("ym"), text="lbl:N")
+                .mark_text(
+                    fontSize=max(8.0, float(font_size) - 1.0),
+                    fontWeight="bold",
+                    align="center",
+                    baseline="middle",
+                    clip=True,
+                )
+                .encode(x=_x("lx"), y=_y("ly"), text="lbl:N")
             )
 
     # Factor correlation / covariance Bezier arcs & offset labels
@@ -710,29 +742,83 @@ def build_lca_profile_plot(
     width: int = 520,
     panel_height: int = 170,
 ) -> alt.FacetChart | None:
-    """Build a theme-free faceted grouped bar chart of LCA item-response probabilities."""
-    del levels_by_indicator  # kept for backwards compatibility; category_key carries item prefix
+    """Build a theme-free faceted grouped bar chart of LCA item-response probabilities.
+
+    Computes exact per-indicator bar bounds centered over each indicator tick so indicators
+    with heterogeneous category counts (e.g. 2-level and 3-level items) render wide,
+    symmetrically centered bar groups without global `xOffset` drift.
+    """
+    del levels_by_indicator  # kept for backwards compatibility; category order comes from rows
     if not rows:
         return None
-    df = pl.DataFrame(rows)
     ind_lbls = [jg.decode_label(str(x)) for x in indicator_labels]
-    cat_keys = list(dict.fromkeys(str(r["category_key"]) for r in rows))
-    ax_x = alt.Axis(title=None, labelAngle=-45 if rotate_labels else 0)
-    leg = alt.Legend(title="Response Category") if show_legend else None
+    ind_idx_map = {lbl: idx for idx, lbl in enumerate(ind_lbls)}
+
+    # Collect per-indicator ordered categories preserving observed / factor level order
+    cats_by_ind: dict[str, list[str]] = {lbl: [] for lbl in ind_lbls}
+    for r in rows:
+        ind_v = jg.decode_label(str(r["indicator"]))
+        cat_v = jg.decode_label(str(r["category"]))
+        lst = cats_by_ind.setdefault(ind_v, [])
+        if cat_v not in lst:
+            lst.append(cat_v)
+
+    group_w = 0.78
+    enriched: list[dict[str, object]] = []
+    for r in rows:
+        ind_v = jg.decode_label(str(r["indicator"]))
+        cat_v = jg.decode_label(str(r["category"]))
+        ck_v = jg.decode_label(str(r["category_key"]))
+        idx = ind_idx_map.get(ind_v, 0)
+        cats = cats_by_ind.get(ind_v, [cat_v])
+        n_c = max(len(cats), 1)
+        pos = cats.index(cat_v) if cat_v in cats else 0
+        slot_w = group_w / n_c
+        gap = min(0.03, 0.10 * slot_w)
+        bar_lo = (float(idx) - 0.5 * group_w) + pos * slot_w + 0.5 * gap
+        bar_hi = (float(idx) - 0.5 * group_w) + (pos + 1) * slot_w - 0.5 * gap
+        enriched.append(
+            {
+                "indicator": ind_v,
+                "class": jg.decode_label(str(r["class"])),
+                "category": cat_v,
+                "category_key": ck_v,
+                "probability": float(r["probability"]),
+                "y0": 0.0,
+                "bar_lo": bar_lo,
+                "bar_hi": bar_hi,
+            }
+        )
+
+    df = pl.DataFrame(enriched)
+    color_field = "category_key" if show_legend else "category"
+    color_dom = list(dict.fromkeys(str(r[color_field]) for r in enriched))
+    n_ind = len(ind_lbls)
+    tick_vals = list(range(n_ind))
+    ax_x = alt.Axis(
+        title=None,
+        values=tick_vals,
+        labelExpr=jg.build_label_expr(ind_lbls),
+        labelAngle=-45 if rotate_labels else 0,
+        labelAlign="right" if rotate_labels else "center",
+        grid=False,
+    )
+    sc_x = alt.Scale(domain=[-0.55, max(n_ind - 1, 0) + 0.55], nice=False, zero=False)
     color_enc = alt.Color(
-        "category_key:N",
+        f"{color_field}:N",
         title="Response Category",
-        sort=cat_keys,
-        legend=leg,
+        sort=color_dom,
+        legend=alt.Legend(title="Response Category"),
     )
 
     base = (
         alt.Chart(df)
-        .mark_bar(opacity=0.88)
+        .mark_bar(opacity=0.88, clip=True)
         .encode(
-            x=alt.X("indicator:N", title=None, sort=ind_lbls, axis=ax_x),
-            xOffset=alt.XOffset("category_key:N", sort=cat_keys),
+            x=alt.X("bar_lo:Q", title=None, scale=sc_x, axis=ax_x),
+            x2="bar_hi:Q",
             y=alt.Y("probability:Q", title="Probability", scale=alt.Scale(domain=[0.0, 1.0])),
+            y2="y0:Q",
             color=color_enc,
             tooltip=[
                 alt.Tooltip("class:N", title="Class"),
